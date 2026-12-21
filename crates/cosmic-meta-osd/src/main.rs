@@ -89,9 +89,14 @@ fn build_preview(paths: &RuntimePaths, verbose: bool) -> PreviewState {
             cfg.layout
         );
     }
-    let state = read_file_limited(&paths.state_path, 8 * 1024 * 1024)
+    let mut state = read_file_limited(&paths.state_path, 8 * 1024 * 1024)
         .and_then(|t| osd_core::parse_state(&t))
         .unwrap_or_default();
+    if let Some(t) = read_file_limited(&paths.system_path, 8 * 1024 * 1024) {
+        if let Some(sys) = osd_core::parse_system(&t) {
+            state.system = sys;
+        }
+    }
     let mut icons = IconStore::new();
     if let Some(t) = read_file_limited(&paths.icons_path, 8 * 1024 * 1024) {
         icons.apply_icons_json(&t);
@@ -136,6 +141,7 @@ fn build_registry() -> WidgetRegistry {
     reg.register("workspaces", || Box::new(widget_workspaces::WorkspacesWidget::new()));
     reg.register("separator", || Box::new(widget_separator::SeparatorWidget::new()));
     reg.register("media", || Box::new(widget_media::MediaWidget::new()));
+    reg.register("system", || Box::new(widget_system::SystemWidget::new()));
     reg
 }
 
@@ -595,6 +601,26 @@ impl App {
         changed
     }
 
+    fn reload_system_file(&mut self) -> bool {
+        let Some(text) = read_file_limited(&self.paths.system_path, 8 * 1024 * 1024) else {
+            if self.state.system.parsed {
+                self.state.system = osd_core::SystemInfo::default();
+                self.base_dirty = true;
+                return true;
+            }
+            return false;
+        };
+        let Some(info) = osd_core::parse_system(&text) else {
+            return false;
+        };
+        if self.state.system != info {
+            self.state.system = info;
+            self.base_dirty = true;
+            return true;
+        }
+        false
+    }
+
     fn reload_icons_file(&mut self) -> bool {
         let Some(text) = read_file_limited(&self.paths.icons_path, 8 * 1024 * 1024) else {
             self.icons.clear();
@@ -708,6 +734,7 @@ impl App {
                 self.watch_wd = wd;
                 self.reload_state_file();
                 self.reload_icons_file();
+                self.reload_system_file();
             }
         }
     }
@@ -740,6 +767,7 @@ impl App {
                 if ev.mask & libc::IN_Q_OVERFLOW != 0 {
                     changed |= self.reload_state_file();
                     changed |= self.reload_icons_file();
+                    changed |= self.reload_system_file();
                     continue;
                 }
                 if ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
@@ -760,6 +788,8 @@ impl App {
                     changed |= self.reload_state_file();
                 } else if name == "icons.json" {
                     changed |= self.reload_icons_file();
+                } else if name == "system.json" {
+                    changed |= self.reload_system_file();
                 }
             }
         }

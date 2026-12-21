@@ -37,11 +37,12 @@ pub struct WorkspaceInfo {
     pub windows: Vec<WindowInfo>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RuntimeState {
     pub meta_held: bool,
     pub updated_ms: i64,
     pub workspaces: Vec<WorkspaceInfo>,
+    pub system: SystemInfo,
 }
 
 #[derive(Deserialize, Default)]
@@ -64,6 +65,7 @@ pub fn parse_state(text: &str) -> Option<RuntimeState> {
         meta_held: f.meta_held,
         updated_ms: f.updated_ms,
         workspaces: f.workspaces,
+        system: SystemInfo::default(),
     })
 }
 
@@ -77,6 +79,82 @@ impl RuntimeState {
         }
         true
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SystemInfo {
+    pub parsed: bool,
+    pub updated_ms: i64,
+    pub battery_available: bool,
+    pub battery_percent: f32,
+    pub battery_status: String,
+    pub temperature_available: bool,
+    pub temperature_c: f32,
+    pub cpu_available: bool,
+    pub cpu_percent: f32,
+    pub memory_available: bool,
+    pub memory_percent: f32,
+}
+
+impl SystemInfo {
+    pub fn is_fresh(&self, now_ms: i64) -> bool {
+        if !self.parsed || self.updated_ms <= 0 {
+            return false;
+        }
+        if now_ms >= self.updated_ms && now_ms - self.updated_ms > 5000 {
+            return false;
+        }
+        true
+    }
+}
+
+fn j_f32(v: Option<&serde_json::Value>, key: &str, def: f32) -> f32 {
+    match v.and_then(|v| v.get(key)) {
+        Some(serde_json::Value::Number(n)) => n.as_f64().map(|x| x as f32).unwrap_or(def),
+        Some(serde_json::Value::String(s)) => s.parse::<f32>().unwrap_or(def),
+        _ => def,
+    }
+}
+
+fn j_bool(v: Option<&serde_json::Value>, key: &str, def: bool) -> bool {
+    match v.and_then(|v| v.get(key)) {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        _ => def,
+    }
+}
+
+pub fn parse_system(text: &str) -> Option<SystemInfo> {
+    let root: serde_json::Value = serde_json::from_str(text).ok()?;
+    if !root.is_object() {
+        return None;
+    }
+    let battery = root.get("battery");
+    let temperature = root.get("temperature");
+    let cpu = root.get("cpu");
+    let memory = root.get("memory");
+    let updated_ms = root
+        .get("updated_ms")
+        .and_then(|v| v.as_i64())
+        .or_else(|| root.get("updated_ms").and_then(|v| v.as_f64()).map(|x| x as i64))
+        .unwrap_or(0);
+    Some(SystemInfo {
+        parsed: true,
+        updated_ms,
+        battery_available: j_bool(battery, "available", false),
+        battery_percent: j_f32(battery, "percent", 0.0).clamp(0.0, 100.0),
+        battery_status: battery
+            .and_then(|v| v.get("status"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        temperature_available: j_bool(temperature, "available", false),
+        temperature_c: j_f32(temperature, "celsius", 0.0),
+        cpu_available: j_bool(cpu, "available", false),
+        cpu_percent: j_f32(cpu, "percent", 0.0).clamp(0.0, 100.0),
+        memory_available: j_bool(memory, "available", false),
+        memory_percent: j_f32(memory, "percent", 0.0).clamp(0.0, 100.0),
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -115,6 +193,7 @@ pub struct RuntimePaths {
     pub runtime_dir: PathBuf,
     pub state_path: PathBuf,
     pub icons_path: PathBuf,
+    pub system_path: PathBuf,
     pub config_path: PathBuf,
 }
 
@@ -143,6 +222,7 @@ impl RuntimePaths {
         Self {
             state_path: runtime_dir.join("state.json"),
             icons_path: runtime_dir.join("icons.json"),
+            system_path: runtime_dir.join("system.json"),
             runtime_dir,
             config_path,
         }

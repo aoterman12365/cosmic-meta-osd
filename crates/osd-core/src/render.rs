@@ -1,7 +1,7 @@
 use crate::config::Rgba;
 use tiny_skia::{
-    FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
-    Rect as SkRect, Stroke, Transform,
+    FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pixmap,
+    PixmapPaint, Point, Rect as SkRect, SpreadMode, Stroke, Transform,
 };
 
 pub const RENDER_SCALE: u32 = 2;
@@ -74,6 +74,56 @@ impl Canvas {
         if let Some(path) = round_rect_path(x, y, w, h, r) {
             self.fill_path(&path, color);
         }
+    }
+
+    pub fn fill_round_rect_gradient(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        start: (f32, f32),
+        end: (f32, f32),
+        stops: &[(f32, Rgba)],
+        opacity: f32,
+    ) -> bool {
+        let Some(path) = round_rect_path(x, y, w, h, r) else {
+            return false;
+        };
+        if stops.len() < 2 || opacity <= 0.0 {
+            return false;
+        }
+        let sk_stops: Vec<GradientStop> = stops
+            .iter()
+            .map(|(pos, color)| {
+                GradientStop::new(
+                    pos.clamp(0.0, 1.0),
+                    Rgba {
+                        a: color.a * opacity.clamp(0.0, 1.0),
+                        ..*color
+                    }
+                    .to_color(),
+                )
+            })
+            .collect();
+        let Some(shader) = LinearGradient::new(
+            Point::from_xy(start.0, start.1),
+            Point::from_xy(end.0, end.1),
+            sk_stops,
+            SpreadMode::Pad,
+            Transform::identity(),
+        ) else {
+            return false;
+        };
+        let mut paint = Paint::default();
+        paint.shader = shader;
+        paint.anti_alias = true;
+        let transform = self.transform();
+        self.pixmap
+            .as_mut()
+            .fill_path(&path, &paint, FillRule::Winding, transform, None);
+        true
     }
 
     pub fn stroke_round_rect(

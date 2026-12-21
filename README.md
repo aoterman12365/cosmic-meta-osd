@@ -16,9 +16,11 @@ cosmic-meta-osd-daemon (backend)
         $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces (including scratchpad) + meta_held
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # battery / temperature / CPU / memory
 
 cosmic-meta-osd (this repository, Rust workspace)
-  ├── crates/osd-core             config, state parsing, canvas/text, widget trait/registry
+  ├── crates/osd-core             config, state parsing, canvas/text/gradient, widget trait/registry
+  ├── crates/widget-system        left rounded-square system metrics widget (progress bars + centered values)
   ├── crates/widget-workspaces    workspace pills and app icons
   ├── crates/widget-separator     vertical separator
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
@@ -34,15 +36,17 @@ cosmic-meta-osd (this repository, Rust workspace)
 
 - `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
 - Workspace pills with a small workspace number near the top and larger deduplicated app icons below filling most of the vertical space (active highlighting, urgent border, minimized dimming, `+N` overflow); pill height matches the media capsule when present
+- System widget on the far left: a rounded square with equally spaced horizontal progress bars for battery, temperature, CPU and memory; each row overlays a centered `prefix + value + suffix`; visible metrics, order, prefix/suffix, range and decimals are configurable
 - Scratchpad: the backend exposes scratchpad windows as a normal workspace entry with a different name (default `scratch`, configurable in backend `backend.json`); the same workspace pill code renders them, with no separate frontend widget
 - Media capsule on the right side of the OSD:
   - Rounded-rectangle album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a rounded-rectangle clock face when no cover or no media (radius configurable via `cover_radius`)
+  - Media capsule background gradient derived from album cover dominant colors (`cover_gradient`: toggle, angle, mix, opacity; falls back to solid color without cover)
   - Title, artists, album, progress bar and play/pause/stop status icon
   - Configurable cava audio visualizer bars read non-blockingly from a raw ASCII cava subprocess
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
-- `layout` + `widgets.<name>` config; built-in widgets: `workspaces`, `separator`, `media`
+- `layout` + `widgets.<name>` config; built-in widgets: `system`, `workspaces`, `separator`, `media`
 - `config.json` hot reloads within about a second; inotify hot reloads `state.json` / `icons.json`
 - OSD automatically hides if backend `updated_ms` is older than 3 seconds
 - Old `config.json` fields keep working; a default layout is used when `layout` is omitted
@@ -106,12 +110,39 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 ### Widget layout
 
 ```json
-"layout": ["workspaces", "separator", "media"]
+"layout": ["system", "separator", "workspaces", "separator", "media"]
 ```
 
 - Each entry instantiates one widget in order. `name:instance` entries are supported (e.g. `"separator:2"`); config is read from `widgets["separator:2"]` with fallback to `widgets.separator`.
 - `separator` is special: if there is no visible non-separator widget before or after it (for example `media` hidden in `hide` mode), it collapses automatically so no orphan line remains.
-- Default layout: `["workspaces", "separator", "media"]`.
+- Default layout: `["system", "separator", "workspaces", "separator", "media"]`.
+
+### `widgets.system`
+
+Placed on the far left of the layout, rendered as a rounded square. Rows are laid out evenly from top to bottom in the order of `items`; each row is a horizontal progress bar with centered value text overlaid.
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `size` | `68` | Square side length (logical px, scaled by `ui_scale`) |
+| `padding` | `5` | Inner padding of the square |
+| `row_gap` | `2.5` | Gap between rows |
+| `row_radius` | `3` | Row progress-bar corner radius |
+| `font_size` | `10` | Value text font size |
+| `radius` | follows `pill_radius` | Square corner radius |
+| `background` / `track_color` / `fill_color` / `text_color` | follows theme | Optional color overrides; defaults: `colors.pill` background, white 10% track, 62% `colors.pill_active` fill, `colors.text` text |
+| `items` | battery/temperature/CPU/memory | Ordered array; array order is top-to-bottom order; remove or empty the array to hide the widget |
+
+Per-item fields:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `metric` | required | `battery`, `temperature`, `cpu`, `memory` |
+| `prefix` | `B` / `T` / `C` / `M` | Characters shown before the value; may be empty |
+| `suffix` | `%` / `°C` / `%` / `%` | Unit shown after the value; may be empty |
+| `min` / `max` | `0`–`100`; temperature `20`–`100` | Progress-bar mapping range |
+| `decimals` | `0` | Decimal places (0–3) |
+
+Data comes from backend `system.json`; if it is older than 5 seconds or the metric is unavailable, the row shows `--` with an empty bar.
 
 ### `widgets.workspaces`
 
@@ -160,6 +191,10 @@ Workspace pills use a vertical layout: the number hugs the top while the larger 
 | `progress_color` | `colors.pill_active` | Progress bar fill |
 | `clock.show_ticks` / `clock.show_hands` / `clock.show_second_hand` | `true` | Clock tick/hand/second-hand toggles |
 | `clock.face_color` / `clock.hand_color` / `clock.second_color` / `clock.tick_color` / `clock.cover_overlay` | unset | Color overrides |
+| `cover_gradient.enabled` | `true` | Derive a capsule background gradient from cover colors; falls back to solid color without cover |
+| `cover_gradient.angle` | `135` | Gradient angle in degrees (0 = left to right) |
+| `cover_gradient.mix` | `0.42` | Blend ratio toward the dark base background (0 keeps raw color, 1 fully blended) |
+| `cover_gradient.opacity` | `0.92` | Gradient layer opacity |
 | `visualizer.enabled` | `true` | Top-level `show_visualizer` is also accepted |
 | `visualizer.bars` | `12` | Bar count (1–64, also passed to cava `bars`) |
 | `visualizer.width` / `height` / `gap` | `48` / `36` / `2` | Visualizer column logical size and bar gap |
@@ -181,6 +216,7 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]` (scratchpad windows appear as a regular workspace entry added by the backend)
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` metrics and `updated_ms`
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 

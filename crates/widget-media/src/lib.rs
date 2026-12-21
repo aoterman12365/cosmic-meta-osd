@@ -60,6 +60,25 @@ impl Default for VisualizerConfig {
 }
 
 #[derive(Clone)]
+struct CoverGradientConfig {
+    enabled: bool,
+    angle: f32,
+    mix: f32,
+    opacity: f32,
+}
+
+impl Default for CoverGradientConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            angle: 135.0,
+            mix: 0.42,
+            opacity: 0.92,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct MediaConfig {
     width: f32,
     padding_x: f32,
@@ -95,6 +114,7 @@ struct MediaConfig {
     clock_second_color: Option<Rgba>,
     clock_tick_color: Option<Rgba>,
     cover_overlay: Option<Rgba>,
+    gradient: CoverGradientConfig,
     visualizer: VisualizerConfig,
 }
 
@@ -135,6 +155,7 @@ impl Default for MediaConfig {
             clock_second_color: None,
             clock_tick_color: None,
             cover_overlay: None,
+            gradient: CoverGradientConfig::default(),
             visualizer: VisualizerConfig::default(),
         }
     }
@@ -144,6 +165,7 @@ impl Default for MediaConfig {
 struct CoverCache {
     url: String,
     source: Option<image::RgbaImage>,
+    palette: Option<[Rgba; 2]>,
     failed: bool,
     rounded: Option<(u32, u32, Pixmap)>,
 }
@@ -155,6 +177,7 @@ impl CoverCache {
         }
         self.url = url.to_string();
         self.source = None;
+        self.palette = None;
         self.failed = false;
         self.rounded = None;
         let Some(path) = art_url_to_path(url) else {
@@ -165,9 +188,17 @@ impl CoverCache {
             .ok()
             .and_then(|bytes| image::load_from_memory(&bytes).ok())
         {
-            Some(img) => self.source = Some(img.to_rgba8()),
+            Some(img) => {
+                let rgba = img.to_rgba8();
+                self.palette = extract_palette(&rgba);
+                self.source = Some(rgba);
+            }
             None => self.failed = true,
         }
+    }
+
+    fn palette(&self) -> Option<[Rgba; 2]> {
+        self.palette
     }
 
     fn rounded(&mut self, px: u32, radius_px: u32) -> Option<&Pixmap> {
@@ -296,6 +327,16 @@ impl MediaWidget {
             .or_else(|| parse_opt_color(v, "clock_tick_color"));
         c.cover_overlay = parse_opt_color_in(clock, "cover_overlay")
             .or_else(|| parse_opt_color(v, "cover_overlay"));
+
+        let grad = v
+            .get("cover_gradient")
+            .or_else(|| v.get("gradient"));
+        let mut gcfg = CoverGradientConfig::default();
+        gcfg.enabled = val_bool(grad, "enabled", gcfg.enabled);
+        gcfg.angle = val_f32(grad, "angle", gcfg.angle);
+        gcfg.mix = val_f32(grad, "mix", gcfg.mix).clamp(0.0, 1.0);
+        gcfg.opacity = val_f32(grad, "opacity", gcfg.opacity).clamp(0.0, 1.0);
+        c.gradient = gcfg;
 
         let mut vis_cfg = VisualizerConfig::default();
         let vis_src = vis.or_else(|| Some(v));
@@ -594,6 +635,38 @@ impl Widget for MediaWidget {
         let border_w = cfg.px(cfg.border_width);
 
         canvas.fill_round_rect(rect.x, rect.y, rect.w, rect.h, pill_r, cfg.colors.pill);
+        if has_media && self.cfg.gradient.enabled && !info.art_url.is_empty() {
+            if let Some(pal) = self.cover.palette() {
+                let base = cfg.colors.background;
+                let mix = self.cfg.gradient.mix;
+                let blend = |c: Rgba| Rgba {
+                    r: c.r * (1.0 - mix) + base.r * mix,
+                    g: c.g * (1.0 - mix) + base.g * mix,
+                    b: c.b * (1.0 - mix) + base.b * mix,
+                    a: 1.0,
+                };
+                let c0 = blend(pal[0]);
+                let c1 = blend(pal[1]);
+                let angle = self.cfg.gradient.angle.to_radians();
+                let dx = angle.cos();
+                let dy = angle.sin();
+                let cx = rect.x + rect.w / 2.0;
+                let cy = rect.y + rect.h / 2.0;
+                let half = (dx.abs() * rect.w / 2.0 + dy.abs() * rect.h / 2.0).max(1.0);
+                let stops = [(0.0f32, c0), (1.0f32, c1)];
+                canvas.fill_round_rect_gradient(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    pill_r,
+                    (cx - dx * half, cy - dy * half),
+                    (cx + dx * half, cy + dy * half),
+                    &stops,
+                    self.cfg.gradient.opacity,
+                );
+            }
+        }
         if border_w > 0.0 {
             canvas.stroke_round_rect(
                 rect.x,
@@ -1150,4 +1223,101 @@ fn make_rounded_cover(src: &image::RgbaImage, px: u32, radius_px: u32) -> Option
         pixel[3] = a;
     }
     osd_core::render::rgba_image_to_pixmap(&resized)
+}
+
+
+fn extract_palette(img: &image::RgbaImage) -> Option<[Rgba; 2]> {
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let pixels = w as usize * h as usize;
+    let mut step = ((pixels as f32 / 8192.0).sqrt().ceil() as u32).max(1);
+    if step > w.min(h) {
+        step = 1;
+    }
+    let mut counts = vec![0u32; 4096];
+    let mut sums = vec![[0u64; 3]; 4096];
+    let mut samples = 0u32;
+    let mut y = 0;
+    while y < h {
+        let mut x = 0;
+        while x < w {
+            let p = img.get_pixel(x, y);
+            if p[3] >= 32 {
+                let r = p[0];
+                let g = p[1];
+                let b = p[2];
+                let idx = (((r >> 4) as usize) << 8)
+                    | (((g >> 4) as usize) << 4)
+                    | ((b >> 4) as usize);
+                counts[idx] += 1;
+                sums[idx][0] += r as u64;
+                sums[idx][1] += g as u64;
+                sums[idx][2] += b as u64;
+                samples += 1;
+            }
+            x += step;
+        }
+        y += step;
+    }
+    if samples == 0 {
+        return None;
+    }
+    let mut bins: Vec<(f32, [f32; 3])> = Vec::new();
+    let min_count = ((samples as f32) * 0.0012).max(1.0) as u32;
+    for idx in 0..4096 {
+        let c = counts[idx];
+        if c == 0 || c < min_count {
+            continue;
+        }
+        let s = sums[idx];
+        let inv = 1.0 / (c as f32 * 255.0);
+        let col = [
+            (s[0] as f32 * inv).clamp(0.0, 1.0),
+            (s[1] as f32 * inv).clamp(0.0, 1.0),
+            (s[2] as f32 * inv).clamp(0.0, 1.0),
+        ];
+        let mx = col[0].max(col[1]).max(col[2]);
+        let mn = col[0].min(col[1]).min(col[2]);
+        let sat = if mx > 0.0001 { (mx - mn) / mx } else { 0.0 };
+        let brightness = mx;
+        // Favor frequent but also colorful/visible bins so dark cover
+        // backgrounds do not collapse the gradient to black.
+        let score = (c as f32).sqrt() * (0.20 + sat) * (0.25 + brightness);
+        bins.push((score, col));
+    }
+    if bins.is_empty() {
+        return None;
+    }
+    bins.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let a = bins[0].1;
+    let mut best_b: Option<(f32, [f32; 3])> = None;
+    for (score, c) in bins.iter().skip(1).take(96) {
+        let dist = ((c[0] - a[0]).powi(2)
+            + (c[1] - a[1]).powi(2)
+            + (c[2] - a[2]).powi(2))
+        .sqrt()
+            / 1.7320508;
+        if dist < 0.12 {
+            continue;
+        }
+        let combined = *score * (0.4 + dist);
+        if best_b.map(|(s, _)| combined > s).unwrap_or(true) {
+            best_b = Some((combined, *c));
+        }
+    }
+    let b = best_b.map(|(_, c)| c).unwrap_or_else(|| {
+        let [r, g, b] = a;
+        let lum = r + g + b;
+        if lum > 1.5 {
+            [r * 0.55, g * 0.55, b * 0.55]
+        } else {
+            [(r + 0.25).min(1.0), (g + 0.25).min(1.0), (b + 0.25).min(1.0)]
+        }
+    });
+    Some([
+        Rgba::new(a[0], a[1], a[2], 1.0),
+        Rgba::new(b[0], b[1], b[2], 1.0),
+    ])
 }

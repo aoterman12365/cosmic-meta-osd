@@ -32,6 +32,8 @@
     "text_active": "#12141a"
   },
   "layout": [
+    "system",
+    "separator",
     "workspaces",
     "separator",
     "media"
@@ -89,7 +91,50 @@
         "sensitivity": 100,
         "input_method": "pipewire",
         "input_source": "auto"
+      },
+      "cover_gradient": {
+        "enabled": true,
+        "angle": 135,
+        "mix": 0.42,
+        "opacity": 0.92
       }
+    },
+    "system": {
+      "size": 66,
+      "padding": 4.5,
+      "row_gap": 2.5,
+      "row_radius": 3,
+      "font_size": 9.5,
+      "items": [
+        {
+          "metric": "battery",
+          "prefix": "B",
+          "suffix": "%",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "metric": "temperature",
+          "prefix": "T",
+          "suffix": "°C",
+          "min": 20,
+          "max": 100
+        },
+        {
+          "metric": "cpu",
+          "prefix": "C",
+          "suffix": "%",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "metric": "memory",
+          "prefix": "M",
+          "suffix": "%",
+          "min": 0,
+          "max": 100
+        }
+      ]
     }
   }
 }

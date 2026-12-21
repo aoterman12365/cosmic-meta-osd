@@ -9,8 +9,8 @@ pub use config::{load_config, parse_config, widget_config, OsdConfig, Rgba};
 pub use icons::IconStore;
 pub use render::{Canvas, Rect, Size, RENDER_SCALE};
 pub use runtime::{
-    monotonic_ms, parse_icons, parse_state, read_file_limited, IconsFile, RuntimePaths, RuntimeState,
-    WindowInfo, WorkspaceInfo, STATE_STALE_MS,
+    monotonic_ms, parse_icons, parse_state, parse_system, read_file_limited, IconsFile, RuntimePaths,
+    RuntimeState, SystemInfo, WindowInfo, WorkspaceInfo, STATE_STALE_MS,
 };
 pub use text::{TextEngine, WEIGHT_BOLD, WEIGHT_MEDIUM, WEIGHT_NORMAL, WEIGHT_SEMIBOLD};
 pub use widget::{DrawEnv, MeasureEnv, Widget, WidgetFactory, WidgetRegistry};

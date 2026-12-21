@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Lightweight hold-Meta workspace and media OSD for Wayland layer-shell"
+description = "Lightweight hold-Meta system, workspace and media OSD for Wayland layer-shell"
 
 [[bin]]
 name = "cosmic-meta-osd"
@@ -21,5 +21,6 @@ osd-core.workspace = true
 widget-workspaces.workspace = true
 widget-separator.workspace = true
 widget-media.workspace = true
+widget-system.workspace = true
 wayland-client.workspace = true
 wayland-protocols-wlr.workspace = true

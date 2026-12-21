@@ -16,9 +16,11 @@ cosmic-meta-osd-daemon（后端）
         $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区（含暂存区）+ meta_held
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # 电池 / 温度 / CPU / 内存
 
 cosmic-meta-osd（本仓库，Rust workspace）
-  ├── crates/osd-core             配置、状态解析、canvas/文字、widget trait/registry、Wayland 辅助
+  ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
+  ├── crates/widget-system        左侧圆角正方形系统指标 widget（进度条 + 居中数值）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
@@ -34,15 +36,17 @@ cosmic-meta-osd（本仓库，Rust workspace）
 
 - 通过 `wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
 - 工作区 pill：上方小号工作区编号，下方更大的去重应用图标（图标占用更多垂直空间，活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；有媒体胶囊时 pill 高度与胶囊一致
+- 系统信息 widget（位于最左侧）：圆角正方形内等间距排列横向进度条，显示电池、温度、CPU、内存；每行居中显示 `前缀 + 数值 + 单位`；可配置显示项、上下顺序、前缀/单位、进度范围和精度
 - 暂存区：后端把暂存窗口作为一个普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill 渲染，不维护单独代码
 - 媒体胶囊（位于 OSD 右侧）：
   - 圆角矩形专辑封面与时钟合并：封面作为表盘，叠加刻度、时针/分针/秒针；无封面或无媒体时回退为圆角矩形时钟表盘（`cover_radius` 可调）
+  - 媒体胶囊背景可从专辑封面提取主色并生成渐变（`cover_gradient` 可配置开关、角度、混合比例和透明度；无封面回退纯色）
   - 歌曲标题、歌手、专辑、播放进度条、播放/暂停/停止状态图标
   - 可配置的 cava 音频可视化条（从 cava raw ASCII 子进程非阻塞读取）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- `layout` + `widgets.<name>` 配置；支持 `separator`、`workspaces`、`media`
+- `layout` + `widgets.<name>` 配置；支持 `system`、`separator`、`workspaces`、`media`
 - 约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json`
 - 后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
@@ -106,12 +110,39 @@ cargo run -- --preview /tmp/osd.png
 ### 插件布局
 
 ```json
-"layout": ["workspaces", "separator", "media"]
+"layout": ["system", "separator", "workspaces", "separator", "media"]
 ```
 
 - 每个数组元素按顺序实例化一个 widget；支持 `name:实例名` 形式（例如 `"separator:2"`），其配置可写在 `widgets["separator:2"]` 或回退到 `widgets.separator`。
 - `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
-- 默认布局为 `["workspaces", "separator", "media"]`。
+- 默认布局为 `["system", "separator", "workspaces", "separator", "media"]`。
+
+### `widgets.system`
+
+位于布局中的最左侧，渲染为圆角正方形；内部按 `items` 配置顺序从上到下等间距排列横向进度条，每行居中叠加数值文字。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `size` | `68` | 正方形边长（逻辑像素，按 `ui_scale` 缩放） |
+| `padding` | `5` | 正方形内边距 |
+| `row_gap` | `2.5` | 行间距 |
+| `row_radius` | `3` | 每行进度条圆角 |
+| `font_size` | `10` | 行内数值字体大小 |
+| `radius` | 跟随 `pill_radius` | 正方形圆角半径 |
+| `background` / `track_color` / `fill_color` / `text_color` | 跟随主题 | 可选颜色覆盖；默认背景 `colors.pill`、轨道白色 10%、填充为 62% 的 `colors.pill_active`、文字 `colors.text` |
+| `items` | 电池/温度/CPU/内存 | 有序数组；顺序即从上到下顺序，删除或留空则隐藏对应行 |
+
+每个 item 字段：
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `metric` | 必填 | `battery`、`temperature`、`cpu`、`memory` |
+| `prefix` | `B` / `T` / `C` / `M` | 数值前显示的字符，可设为空字符串 |
+| `suffix` | `%` / `°C` / `%` / `%` | 数值后显示的单位，可设为空字符串 |
+| `min` / `max` | `0`–`100`；温度 `20`–`100` | 进度条映射范围 |
+| `decimals` | `0` | 数值小数位（0–3） |
+
+数据来自后端 `system.json`；超过 5 秒未更新或对应硬件不可用时该行显示 `--` 且进度条为空。
 
 ### `widgets.workspaces`
 
@@ -160,6 +191,10 @@ cargo run -- --preview /tmp/osd.png
 | `progress_color` | `colors.pill_active` | 进度条填充颜色 |
 | `clock.show_ticks` / `clock.show_hands` / `clock.show_second_hand` | `true` | 时钟刻度 / 指针 / 秒针开关 |
 | `clock.face_color` / `clock.hand_color` / `clock.second_color` / `clock.tick_color` / `clock.cover_overlay` | 未设置 | 表盘/指针/秒针/刻度/封面上遮罩的颜色覆盖 |
+| `cover_gradient.enabled` | `true` | 从封面提取主色生成胶囊背景渐变；无封面或加载失败回退纯色 |
+| `cover_gradient.angle` | `135` | 渐变方向角度（度，0 为从左到右） |
+| `cover_gradient.mix` | `0.42` | 提取色与基础深色背景的混合比例（0 保留原色，1 完全混合） |
+| `cover_gradient.opacity` | `0.92` | 渐变层透明度 |
 | `visualizer.enabled` | `true` | 也兼容顶层 `show_visualizer` |
 | `visualizer.bars` | `12` | 可视化条数量（1–64，同时用于 cava 的 `bars`） |
 | `visualizer.width` / `height` / `gap` | `48` / `36` / `2` | 可视化列逻辑尺寸与条间距 |
@@ -181,6 +216,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` 系统指标及 `updated_ms`
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

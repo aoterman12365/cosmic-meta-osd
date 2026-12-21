@@ -91,7 +91,7 @@ pub struct OsdConfig {
     pub widgets: serde_json::Map<String, Value>,
 }
 
-pub const DEFAULT_LAYOUT: &[&str] = &["workspaces", "separator", "media"];
+pub const DEFAULT_LAYOUT: &[&str] = &["system", "separator", "workspaces", "separator", "media"];
 
 impl Default for OsdConfig {
     fn default() -> Self {

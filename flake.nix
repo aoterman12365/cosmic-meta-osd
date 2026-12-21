@@ -1,5 +1,5 @@
 {
-  description = "Lightweight hold-Meta workspace and MPRIS media OSD for Wayland layer-shell compositors";
+  description = "Lightweight hold-Meta system, workspace and MPRIS media OSD for Wayland layer-shell compositors";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
