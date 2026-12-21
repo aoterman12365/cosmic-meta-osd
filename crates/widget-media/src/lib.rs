@@ -401,16 +401,27 @@ impl MediaWidget {
         has_media && self.cfg.visualizer.enabled
     }
 
-    fn is_compact_clock(&self, has_media: bool) -> bool {
+    fn text_column_enabled(&self, has_media: bool) -> bool {
         if has_media {
+            self.cfg.show_title
+                || self.cfg.show_artist
+                || self.cfg.show_album
+                || self.cfg.show_progress
+                || self.cfg.show_status
+        } else {
+            (self.cfg.show_title && !self.cfg.placeholder_title.is_empty())
+                || (self.cfg.show_artist && !self.cfg.placeholder_artist.is_empty())
+        }
+    }
+
+    fn is_compact_clock(&self, has_media: bool, text_enabled: bool) -> bool {
+        if text_enabled || self.visualizer_reserved(has_media) {
             return false;
         }
-        if !self.cfg.show_when_no_media || self.cfg.no_media_mode != NoMediaMode::Clock {
+        if !has_media && self.cfg.no_media_mode != NoMediaMode::Clock {
             return false;
         }
-        let show_t = self.cfg.show_title && !self.cfg.placeholder_title.is_empty();
-        let show_a = self.cfg.show_artist && !self.cfg.placeholder_artist.is_empty();
-        !show_t && !show_a
+        true
     }
 
     fn text_column_height(&self, cfg: &OsdConfig, info: &MediaInfo, has_media: bool) -> f32 {
@@ -446,14 +457,29 @@ impl MediaWidget {
         cur.y
     }
 
-    /// Compute the logical content width inside the capsule (excludes padding).
-    fn content_width(&self, cfg: &OsdConfig, has_media: bool, compact: bool) -> (f32, f32, f32) {
+    /// Compute capsule width, height, text column width and whether the text
+    /// column is present. Lengths are logical pixels including padding.
+    fn content_width(
+        &self,
+        cfg: &OsdConfig,
+        has_media: bool,
+        compact: bool,
+        text_enabled: bool,
+    ) -> (f32, f32, f32, bool) {
         let clock = cfg.px(self.cfg.clock_size);
         let pad_x = cfg.px(self.cfg.padding_x);
         let pad_y = cfg.px(self.cfg.padding_y);
         let gap = cfg.px(self.cfg.gap);
+        let height = clock + 2.0 * pad_y;
         if compact {
-            return (clock + 2.0 * pad_x, clock + 2.0 * pad_y, clock);
+            return (clock + 2.0 * pad_x, height, 0.0, false);
+        }
+        if !text_enabled {
+            let mut width = clock + 2.0 * pad_x;
+            if self.visualizer_reserved(has_media) {
+                width += gap + cfg.px(self.cfg.visualizer.width);
+            }
+            return (width, height, 0.0, false);
         }
         let width = cfg.px(self.cfg.width).max(clock + 2.0 * pad_x);
         let mut text_w = width - 2.0 * pad_x - clock - gap;
@@ -462,7 +488,7 @@ impl MediaWidget {
             text_w -= gap + vis_w;
         }
         let text_w = text_w.max(1.0);
-        (width, clock + 2.0 * pad_y, text_w)
+        (width, height, text_w, true)
     }
 
 }
@@ -530,15 +556,16 @@ impl Widget for MediaWidget {
         {
             return None;
         }
-        let compact = self.is_compact_clock(has_media);
-        let (width, _, _) = self.content_width(env.cfg, has_media, compact);
+        let text_enabled = self.text_column_enabled(has_media);
+        let compact = self.is_compact_clock(has_media, text_enabled);
+        let (width, _, _, _) = self.content_width(env.cfg, has_media, compact, text_enabled);
         let pad_y = env.cfg.px(self.cfg.padding_y);
         if compact {
             let clock = env.cfg.px(self.cfg.clock_size);
             return Some(Size::new(width.ceil(), (clock + 2.0 * pad_y).ceil()));
         }
         let clock = env.cfg.px(self.cfg.clock_size);
-        let text_h = if has_media || !compact {
+        let text_h = if text_enabled {
             self.text_column_height(env.cfg, &info, has_media)
         } else {
             0.0
@@ -557,7 +584,8 @@ impl Widget for MediaWidget {
         }
         self.cover.sync_url(if has_media { &info.art_url } else { "" });
         self.overlay = None;
-        let compact = self.is_compact_clock(has_media);
+        let text_enabled = self.text_column_enabled(has_media);
+        let compact = self.is_compact_clock(has_media, text_enabled);
         let cfg = env.cfg;
         let pad_x = cfg.px(self.cfg.padding_x);
         let gap = cfg.px(self.cfg.gap);
@@ -650,7 +678,7 @@ impl Widget for MediaWidget {
         }
 
         let text_x = content_left + clock_d + gap;
-        let (_, _, text_w) = self.content_width(cfg, has_media, false);
+        let (_, _, text_w, _) = self.content_width(cfg, has_media, false, text_enabled);
         let title = self.title_text(&info, has_media);
         let artist = self.artist_text(&info, has_media);
         let album = self.album_text(&info, has_media);
@@ -804,7 +832,11 @@ impl Widget for MediaWidget {
             let v = &self.cfg.visualizer;
             let vis_w = cfg.px(v.width);
             let vis_h = cfg.px(v.height).min(clock_d);
-            let vis_x = text_x + text_w + gap;
+            let vis_x = if text_enabled {
+                text_x + text_w + gap
+            } else {
+                content_left + clock_d + gap
+            };
             let vis_top = clock_cy - vis_h / 2.0;
             let bars = v.bars.max(1);
             let bar_gap = cfg.px(v.gap);

@@ -157,6 +157,8 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `visualizer.sensitivity` | `100` | cava sensitivity percentage (cava syntax: 100 default, 200 doubles) |
 | `visualizer.input_method` / `visualizer.input_source` | `pipewire` / `auto` | cava input method/source; switch to `pulse` / `auto` if PipeWire capture misbehaves |
 
+If `show_title`, `show_artist`, `show_album`, `show_progress` and `show_status` are all disabled (and `show_album` remains false), the text column is removed and the capsule shrinks to the cover clock plus the visualizer column (if enabled).
+
 cava's generated config lives at `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf` and is removed on exit. The subprocess runs only while the OSD is visible, MPRIS status is Playing and `visualizer.enabled=true`; it is killed immediately on hide or pause.
 
 ## Runtime protocol

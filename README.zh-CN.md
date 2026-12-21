@@ -157,6 +157,8 @@ cargo run -- --preview /tmp/osd.png
 | `visualizer.sensitivity` | `100` | cava 灵敏度百分比（cava 语法，100 为默认，200 为两倍） |
 | `visualizer.input_method` / `visualizer.input_source` | `pipewire` / `auto` | cava 输入方式；PipeWire 异常时可改为 `pulse` / `auto` |
 
+如果 `show_title`、`show_artist`、`show_album`、`show_progress`、`show_status` 全部关闭（且保持 `show_album=false`），会移除文字列，胶囊自动收缩为封面时钟 + 可视化列（若启用）。
+
 cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf`，退出时清理。只有 OSD 可见、MPRIS 状态为 Playing 且 `visualizer.enabled=true` 时才会运行；OSD 隐藏或暂停时立即杀掉子进程，不占用后台资源。
 
 ## 运行时协议
