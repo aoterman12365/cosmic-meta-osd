@@ -33,7 +33,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
 ## 功能
 
 - 通过 `wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
-- 工作区 pill：上方工作区编号、下方去重应用图标（活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；有媒体胶囊时 pill 高度与胶囊一致
+- 工作区 pill：上方小号工作区编号，下方更大的去重应用图标（图标占用更多垂直空间，活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；有媒体胶囊时 pill 高度与胶囊一致
 - 暂存区：后端把暂存窗口作为一个普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill 渲染，不维护单独代码
 - 媒体胶囊（位于 OSD 右侧）：
   - 圆角矩形专辑封面与时钟合并：封面作为表盘，叠加刻度、时针/分针/秒针；无封面或无媒体时回退为圆角矩形时钟表盘（`cover_radius` 可调）
@@ -112,6 +112,15 @@ cargo run -- --preview /tmp/osd.png
 - 每个数组元素按顺序实例化一个 widget；支持 `name:实例名` 形式（例如 `"separator:2"`），其配置可写在 `widgets["separator:2"]` 或回退到 `widgets.separator`。
 - `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
 - 默认布局为 `["workspaces", "separator", "media"]`。
+
+### `widgets.workspaces`
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `icon_scale` | `1.6` | 工作区应用图标相对根配置 `icon_size` 的放大倍数 |
+| `number_gap` | `2` | 工作区编号与图标行之间的垂直间距（逻辑像素） |
+
+工作区 pill 采用「上编号、下图标」的纵向排布：编号贴近顶部，图标行占据剩余更多垂直空间；有媒体胶囊时 pill 会拉伸到与胶囊同高。建议把后端 `backend.json` 的 `icon_px` 设为 `96` 或更高，以匹配放大后的图标。
 
 ### `widgets.separator`
 

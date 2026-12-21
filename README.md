@@ -33,7 +33,7 @@ cosmic-meta-osd (this repository, Rust workspace)
 ## Features
 
 - `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
-- Workspace pills with the workspace number on top and deduplicated app icons below (active highlighting, urgent border, minimized dimming, `+N` overflow); pill height matches the media capsule when present
+- Workspace pills with a small workspace number near the top and larger deduplicated app icons below filling most of the vertical space (active highlighting, urgent border, minimized dimming, `+N` overflow); pill height matches the media capsule when present
 - Scratchpad: the backend exposes scratchpad windows as a normal workspace entry with a different name (default `scratch`, configurable in backend `backend.json`); the same workspace pill code renders them, with no separate frontend widget
 - Media capsule on the right side of the OSD:
   - Rounded-rectangle album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a rounded-rectangle clock face when no cover or no media (radius configurable via `cover_radius`)
@@ -112,6 +112,15 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 - Each entry instantiates one widget in order. `name:instance` entries are supported (e.g. `"separator:2"`); config is read from `widgets["separator:2"]` with fallback to `widgets.separator`.
 - `separator` is special: if there is no visible non-separator widget before or after it (for example `media` hidden in `hide` mode), it collapses automatically so no orphan line remains.
 - Default layout: `["workspaces", "separator", "media"]`.
+
+### `widgets.workspaces`
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `icon_scale` | `1.6` | Workspace app icon size multiplier relative to root `icon_size` |
+| `number_gap` | `2` | Vertical gap between the workspace number and icon row (logical px) |
+
+Workspace pills use a vertical layout: the number hugs the top while the larger icon row takes the remaining vertical space; pills stretch to match the media capsule height when present. Set backend `backend.json` `icon_px` to `96` or higher to keep the enlarged icons crisp.
 
 ### `widgets.separator`
 

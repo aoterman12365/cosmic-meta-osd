@@ -1,4 +1,4 @@
-use osd_core::config::{OsdConfig, Rgba};
+use osd_core::config::{val_f32, OsdConfig, Rgba};
 use osd_core::icons::IconStore;
 use osd_core::render::{Canvas, Rect, Size, RENDER_SCALE};
 use osd_core::runtime::RuntimeState;
@@ -6,11 +6,17 @@ use osd_core::text::{TextEngine, WEIGHT_BOLD, WEIGHT_NORMAL};
 use osd_core::{DrawEnv, MeasureEnv, Widget};
 use serde_json::Value;
 
-pub struct WorkspacesWidget;
+pub struct WorkspacesWidget {
+    icon_scale: f32,
+    number_gap: f32,
+}
 
 impl WorkspacesWidget {
     pub fn new() -> Self {
-        Self
+        Self {
+            icon_scale: 1.6,
+            number_gap: 2.0,
+        }
     }
 }
 
@@ -46,7 +52,6 @@ struct Layout {
     pills: Vec<Pill>,
     metrics: Vec<PillMetrics>,
     total_w: f32,
-    content_h: f32,
     height: f32,
 }
 
@@ -95,15 +100,15 @@ fn compute_layout(
     cfg: &OsdConfig,
     state: &RuntimeState,
     text: &mut TextEngine,
+    icon_l: f32,
+    number_gap: f32,
 ) -> Layout {
     let pills = build_pills(state, cfg);
     let num_px = cfg.px(cfg.number_font_size);
     let more_px = cfg.px(cfg.more_font_size);
-    let icon_l = cfg.icon_px();
     let pad_x = cfg.px(cfg.pill_padding_x);
     let pad_y = cfg.px(cfg.pill_padding_y);
     let item_gap = cfg.px(cfg.item_gap);
-    let row_gap = cfg.px(cfg.item_gap * 0.5);
     let pill_gap = cfg.px(cfg.pill_gap);
 
     let mut metrics = Vec::with_capacity(pills.len());
@@ -133,7 +138,7 @@ fn compute_layout(
         }
         let content_w = name_w.max(row_w).max(icon_l);
         let width = (content_w + 2.0 * pad_x).ceil();
-        let content_h = name_h + row_gap + row_h;
+        let content_h = name_h + number_gap + row_h;
         max_content_h = max_content_h.max(content_h);
         total_w += width + if i > 0 { pill_gap } else { 0.0 };
         metrics.push(PillMetrics {
@@ -153,7 +158,6 @@ fn compute_layout(
         pills,
         metrics,
         total_w,
-        content_h: max_content_h,
         height,
     }
 }
@@ -163,14 +167,19 @@ impl Widget for WorkspacesWidget {
         "workspaces"
     }
 
-    fn configure(&mut self, _cfg: &Value, _osd: &OsdConfig) {}
+    fn configure(&mut self, cfg: &Value, _osd: &OsdConfig) {
+        self.icon_scale = val_f32(Some(cfg), "icon_scale", 1.6).clamp(0.5, 4.0);
+        self.number_gap = val_f32(Some(cfg), "number_gap", 2.0).clamp(0.0, 32.0);
+    }
 
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size> {
         let cfg = env.cfg;
         let num_px = cfg.px(cfg.number_font_size);
         let pill_pad_x = cfg.px(cfg.pill_padding_x);
         let pill_pad_y = cfg.px(cfg.pill_padding_y);
-        let layout = compute_layout(cfg, env.state, env.text);
+        let icon_l = cfg.icon_px() * self.icon_scale;
+        let number_gap = cfg.px(self.number_gap);
+        let layout = compute_layout(cfg, env.state, env.text, icon_l, number_gap);
         if layout.pills.is_empty() {
             let (tw, th) = env
                 .text
@@ -185,7 +194,16 @@ impl Widget for WorkspacesWidget {
 
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let cfg = env.cfg;
-        draw_workspaces(cfg, env.state, env.icons, env.text, canvas, rect);
+        draw_workspaces(
+            cfg,
+            env.state,
+            env.icons,
+            env.text,
+            canvas,
+            rect,
+            self.icon_scale,
+            self.number_gap,
+        );
     }
 }
 
@@ -196,18 +214,21 @@ fn draw_workspaces(
     text: &mut TextEngine,
     canvas: &mut Canvas,
     rect: Rect,
+    icon_scale: f32,
+    number_gap: f32,
 ) {
     let pill_pad_x = cfg.px(cfg.pill_padding_x);
+    let pill_pad_y = cfg.px(cfg.pill_padding_y);
     let pill_gap = cfg.px(cfg.pill_gap);
     let item_gap = cfg.px(cfg.item_gap);
-    let row_gap = cfg.px(cfg.item_gap * 0.5);
     let num_px = cfg.px(cfg.number_font_size);
     let more_px = cfg.px(cfg.more_font_size);
-    let icon_l = cfg.icon_px();
+    let icon_l = cfg.icon_px() * icon_scale;
+    let num_gap = cfg.px(number_gap);
     let pill_r = cfg.px(cfg.pill_radius);
     let border_w = cfg.px(cfg.border_width);
 
-    let layout = compute_layout(cfg, state, text);
+    let layout = compute_layout(cfg, state, text, icon_l, num_gap);
     if layout.pills.is_empty() {
         let (tw, th) = text.measure("…", num_px, WEIGHT_BOLD, &cfg.font_family, None);
         let w = (tw + 2.0 * pill_pad_x).ceil().min(rect.w.max(1.0));
@@ -239,10 +260,11 @@ fn draw_workspaces(
     }
 
     // Fill the height provided by the OSD layout so workspace pills match the
-    // media capsule height when both are present.
+    // media capsule height when both are present. The number sits near the top;
+    // the larger icon row gets the remaining vertical space.
     let pill_h = rect.h.max(layout.height);
-    let content_h = layout.content_h;
-    let content_top = rect.y + (pill_h - content_h) / 2.0;
+    let number_top = rect.y + pill_pad_y;
+    let icons_bottom = rect.y + pill_h - pill_pad_y;
     let icon_px = (icon_l * RENDER_SCALE as f32).round().max(1.0) as u32;
     let mut x = rect.x;
 
@@ -276,13 +298,13 @@ fn draw_workspaces(
             cfg.colors.text
         };
 
-        // Workspace name on top, centered.
+        // Workspace name near the top, centered.
         let num_x = x + (pw - m.name_w) / 2.0;
         text.draw(
             canvas,
             &pill.name,
             num_x,
-            content_top,
+            number_top,
             num_px,
             WEIGHT_BOLD,
             &cfg.font_family,
@@ -290,9 +312,11 @@ fn draw_workspaces(
             None,
         );
 
-        // Icons row below the number.
+        // Icons row below the number, centered in the remaining vertical area.
         let mut cx = x + (pw - m.row_w) / 2.0;
-        let row_y = content_top + m.name_h + row_gap;
+        let row_area_top = number_top + m.name_h + num_gap;
+        let row_area_h = (icons_bottom - row_area_top).max(m.row_h);
+        let row_y = row_area_top + (row_area_h - m.row_h) / 2.0;
         for (k, group) in pill.groups.iter().enumerate() {
             if k > 0 {
                 cx += item_gap;

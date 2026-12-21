@@ -37,6 +37,10 @@
     "media"
   ],
   "widgets": {
+    "workspaces": {
+      "icon_scale": 1.6,
+      "number_gap": 2
+    },
     "separator": {
       "spacing": 9,
       "line_width": 1,
