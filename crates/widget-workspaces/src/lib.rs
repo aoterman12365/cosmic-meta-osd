@@ -20,6 +20,8 @@ pub struct WorkspacesWidget {
     divider_color: Option<Rgba>,
     divider_offset: f32,
     number_offset: f32,
+    focus_bg: Option<Rgba>,
+    focus_border: Option<Rgba>,
     hit_windows: Vec<HitWindow>,
     hovered_window: Option<String>,
 }
@@ -35,6 +37,8 @@ impl WorkspacesWidget {
             divider_color: None,
             divider_offset: 0.0,
             number_offset: 0.0,
+            focus_bg: None,
+            focus_border: None,
             hit_windows: Vec::new(),
             hovered_window: None,
         }
@@ -209,6 +213,11 @@ impl Widget for WorkspacesWidget {
         self.divider_alpha = val_f32(Some(cfg), "divider_alpha", 0.24).clamp(0.0, 1.0);
         self.divider_offset = val_f32(Some(cfg), "divider_offset", 0.0).clamp(-64.0, 64.0);
         self.number_offset = val_f32(Some(cfg), "number_offset", 0.0).clamp(-64.0, 64.0);
+        self.focus_bg = opt_color(cfg, &["focus_bg_color", "focused_bg_color", "focus_bg"]);
+        self.focus_border = opt_color(
+            cfg,
+            &["focus_border_color", "focused_border_color", "focus_border"],
+        );
         let color = val_str(Some(cfg), "divider_color", "");
         self.divider_color = if color.is_empty() {
             None
@@ -267,6 +276,8 @@ impl Widget for WorkspacesWidget {
             self.divider_color,
             self.divider_offset,
             self.number_offset,
+            self.focus_bg,
+            self.focus_border,
             &mut self.hit_windows,
             self.hovered_window.as_deref(),
         );
@@ -303,6 +314,19 @@ fn point_in(r: Rect, x: f32, y: f32) -> bool {
     x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 }
 
+fn opt_color(cfg: &Value, keys: &[&str]) -> Option<Rgba> {
+    for key in keys {
+        if let Some(s) = cfg.get(*key).and_then(|v| v.as_str()) {
+            if !s.trim().is_empty() {
+                if let Some(c) = parse_color(s) {
+                    return Some(c);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_workspaces(
     cfg: &OsdConfig,
@@ -319,6 +343,8 @@ fn draw_workspaces(
     divider_color: Option<Rgba>,
     divider_offset: f32,
     number_offset: f32,
+    focus_bg: Option<Rgba>,
+    focus_border: Option<Rgba>,
     hit_windows: &mut Vec<HitWindow>,
     hovered_window: Option<&str>,
 ) {
@@ -461,7 +487,7 @@ fn draw_workspaces(
             }
             if win.focused || is_hovered {
                 let fill = if win.focused {
-                    Rgba { a: 0.20, ..text_color }
+                    focus_bg.unwrap_or(Rgba { a: 0.20, ..text_color })
                 } else {
                     Rgba { a: 0.10, ..text_color }
                 };
@@ -480,10 +506,10 @@ fn draw_workspaces(
                         icon_l + 2.0 * highlight_pad,
                         icon_l + 2.0 * highlight_pad,
                         cfg.px(8.0),
-                        Rgba {
+                        focus_border.unwrap_or(Rgba {
                             a: 0.85 * text_color.a,
                             ..text_color
-                        },
+                        }),
                         cfg.px(1.2).max(1.0),
                     );
                 }

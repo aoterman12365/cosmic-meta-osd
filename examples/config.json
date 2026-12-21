@@ -46,7 +46,9 @@
       "divider_width": 0.5,
       "divider_alpha": 0.24,
       "divider_offset": 0,
-      "number_offset": 0.0
+      "number_offset": 0.0,
+      "focus_bg_color": "rgba(255, 255, 255, 0.20)",
+      "focus_border_color": "rgba(255, 255, 255, 0.78)"
     },
     "separator": {
       "spacing": 9,
