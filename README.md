@@ -1,12 +1,25 @@
 # cosmic-meta-osd
 
+**Hold Meta and see your system stats, workspaces and now-playing media at a glance.**
+
 [中文](README.zh-CN.md) | English
 
-A lightweight Rust Wayland frontend that shows workspace pills and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
+![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white)
+![Wayland](https://img.shields.io/badge/Wayland-layer--shell-2ea44f)
+![Nix Flake](https://img.shields.io/badge/Nix-flake-5277C3?logo=nixos&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="cosmic-meta-osd screenshot" width="880" />
+</p>
+
+> Pure Rust, no GTK or web runtime, native Wayland layer-shell + wl_shm rendering; near-zero CPU while hidden, with hot-reloadable visuals.
+
+A lightweight Rust Wayland frontend that shows a system widget, workspace pills and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
 
 It only reads the runtime files published by the backend [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia` and `cosmic-text`. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
 
-## Architecture
+## 🧩 Architecture
 
 ```text
 cosmic-meta-osd-daemon (backend)
@@ -32,13 +45,13 @@ cosmic-meta-osd (this repository, Rust workspace)
 - Widgets are Rust workspace crates registered through a `Widget` trait + `WidgetRegistry`; the `layout` array controls their order.
 - cava is started only when the OSD is visible, media is playing and visualizer is enabled; it is stopped immediately on hide or pause.
 
-## Features
+## ✨ Highlights
 
-- `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
-- Workspace pills with a small workspace number near the top and larger deduplicated app icons below filling most of the vertical space (active highlighting, urgent border, minimized dimming, `+N` overflow); pill height matches the media capsule when present
-- System widget on the far left: a rounded square with equally spaced horizontal progress bars for battery, temperature, CPU and memory; each row overlays a centered `prefix + value + suffix`; visible metrics, order, prefix/suffix, range and decimals are configurable
-- Scratchpad: the backend exposes scratchpad windows as a normal workspace entry with a different name (default `scratch`, configurable in backend `backend.json`); the same workspace pill code renders them, with no separate frontend widget
-- Media capsule on the right side of the OSD:
+- 🖥 **Native Wayland**: `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
+- 🪟 **Workspace pills**: small workspace number + thin divider on top, larger deduplicated app icons below (active highlighting, urgent border, minimized dimming, `+N` overflow); pill height automatically matches the media capsule
+- 📊 **System widget** (far-left rounded square): equally spaced horizontal progress bars for battery, temperature, CPU and memory, with centered `prefix + value + suffix`; visible metrics, order, prefix/suffix, range and decimals are all configurable
+- 🗂 **Scratchpad**: the backend emits scratchpad windows as a normal workspace entry with a different name (default `scratch`, configurable in backend `backend.json`); the same workspace pill code renders it with no special frontend path
+- 🎵 **Media capsule** on the right side of the OSD:
   - Rounded-rectangle album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a rounded-rectangle clock face when no cover or no media (radius configurable via `cover_radius`)
   - Media capsule background gradient derived from album cover dominant colors (`cover_gradient`: toggle, angle, mix, opacity; falls back to solid color without cover)
   - Title, artists, album, progress bar and play/pause/stop status icon
@@ -46,19 +59,19 @@ cosmic-meta-osd (this repository, Rust workspace)
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
-- `layout` + `widgets.<name>` config; built-in widgets: `system`, `workspaces`, `separator`, `media`
-- `config.json` hot reloads within about a second; inotify hot reloads `state.json` / `icons.json`
-- OSD automatically hides if backend `updated_ms` is older than 3 seconds
+- 🧩 **Plugin layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; built-ins: `system`, `workspaces`, `separator`, `media`
+- ⚡ **Hot reload**: `config.json` reloads within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json`
+- 🛡 **Stale protection**: OSD automatically hides if backend `updated_ms` is older than 3 seconds
 - Old `config.json` fields keep working; a default layout is used when `layout` is omitted
 
-## Dependencies
+## 📦 Dependencies
 
 - A Wayland compositor supporting `zwlr_layer_shell_v1` and `wl_shm` (COSMIC, niri, sway, scroll, Hyprland, ...)
 - Running [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon)
 - Optional `cava` (1.0+, for audio visualization; if not found on `PATH`, visualization is disabled and everything else keeps working)
 - Nix with flakes for the packaged build (or plain `cargo build`)
 
-## Nix flake
+## 🚀 Quick Start (Nix Flake)
 
 ```bash
 # build
@@ -82,7 +95,7 @@ cargo test
 cargo run -- --preview /tmp/osd.png
 ```
 
-## Configuration
+## ⚙️ Configuration
 
 Config path: `~/.config/cosmic-meta-osd/config.json`  
 Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/config.json`](examples/config.json); missing fields use defaults.
@@ -209,7 +222,7 @@ If `show_title`, `show_artist`, `show_album`, `show_progress` and `show_status` 
 
 cava's generated config lives at `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf` and is removed on exit. The subprocess runs only while the OSD is visible, MPRIS status is Playing and `visualizer.enabled=true`; it is killed immediately on hide or pause.
 
-## Runtime protocol
+## 📡 Runtime Protocol
 
 Files read by the frontend:
 
@@ -220,7 +233,7 @@ Files read by the frontend:
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 
-## Debugging
+## 🔍 Debugging
 
 ```bash
 # dump current state file
@@ -233,6 +246,10 @@ cosmic-meta-osd -v
 cosmic-meta-osd --preview /tmp/osd.png
 ```
 
-## License
+## 📄 License
 
 MIT — see [LICENSE](LICENSE).
+
+---
+
+> 🤖 The code in this project was generated by AI.

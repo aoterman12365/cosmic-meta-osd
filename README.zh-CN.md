@@ -1,12 +1,25 @@
 # cosmic-meta-osd
 
+**按住 Meta，一眼看清工作区、系统状态与正在播放的音乐。**
+
 中文 | [English](README.md)
 
-一个用 Rust 编写的轻量级「按住 Meta 显示工作区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
+![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white)
+![Wayland](https://img.shields.io/badge/Wayland-layer--shell-2ea44f)
+![Nix Flake](https://img.shields.io/badge/Nix-flake-5277C3?logo=nixos&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="cosmic-meta-osd 截图" width="880" />
+</p>
+
+> 纯 Rust、无 GTK / Web 运行时，原生 Wayland layer-shell + wl_shm 绘制；隐藏时几乎零 CPU，所有视觉项都可以热配置。
+
+一个轻量级「按住 Meta 显示系统状态 / 工作区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
 
 它只读取后端 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) 发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia` 和 `cosmic-text` 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
 
-## 架构
+## 🧩 架构
 
 ```text
 cosmic-meta-osd-daemon（后端）
@@ -32,13 +45,13 @@ cosmic-meta-osd（本仓库，Rust workspace）
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
 
-## 功能
+## ✨ 功能亮点
 
-- 通过 `wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
-- 工作区 pill：上方小号工作区编号，下方更大的去重应用图标（图标占用更多垂直空间，活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；有媒体胶囊时 pill 高度与胶囊一致
-- 系统信息 widget（位于最左侧）：圆角正方形内等间距排列横向进度条，显示电池、温度、CPU、内存；每行居中显示 `前缀 + 数值 + 单位`；可配置显示项、上下顺序、前缀/单位、进度范围和精度
-- 暂存区：后端把暂存窗口作为一个普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill 渲染，不维护单独代码
-- 媒体胶囊（位于 OSD 右侧）：
+- 🖥 **原生 Wayland**：`wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
+- 🪟 **工作区 pill**：上方小号工作区编号 + 细分隔线，下方更大的去重应用图标（活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；pill 高度自动与媒体胶囊对齐
+- 📊 **系统信息 widget**（最左侧圆角正方形）：等间距横向进度条展示电池、温度、CPU、内存，行内居中显示 `前缀 + 数值 + 单位`；显示项、上下顺序、前缀/单位、范围与精度全部可配置
+- 🗂 **暂存区**：后端将暂存窗口作为普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill，零特殊代码
+- 🎵 **媒体胶囊**（位于 OSD 右侧）：
   - 圆角矩形专辑封面与时钟合并：封面作为表盘，叠加刻度、时针/分针/秒针；无封面或无媒体时回退为圆角矩形时钟表盘（`cover_radius` 可调）
   - 媒体胶囊背景可从专辑封面提取主色并生成渐变（`cover_gradient` 可配置开关、角度、混合比例和透明度；无封面回退纯色）
   - 歌曲标题、歌手、专辑、播放进度条、播放/暂停/停止状态图标
@@ -46,19 +59,19 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- `layout` + `widgets.<name>` 配置；支持 `system`、`separator`、`workspaces`、`media`
-- 约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json`
-- 后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
+- 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；内置 `system`、`separator`、`workspaces`、`media`
+- ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json`
+- 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
 
-## 依赖
+## 📦 依赖
 
 - 支持 `zwlr_layer_shell_v1` 和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
 - 正在运行的 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon)
 - 可选的 `cava`（1.0+，用于音频可视化；不在 `PATH` 时自动禁用可视化而不影响其它功能）
 - 打包构建需要启用 flakes 的 Nix（也可以直接 `cargo build`）
 
-## 使用 Nix flake
+## 🚀 快速开始（Nix Flake）
 
 ```bash
 # 构建
@@ -82,7 +95,7 @@ cargo test
 cargo run -- --preview /tmp/osd.png
 ```
 
-## 配置
+## ⚙️ 配置
 
 配置路径：`~/.config/cosmic-meta-osd/config.json`  
 可用 `COSMIC_META_OSD_CONFIG=/path/to/config.json` 覆盖。示例见 [`examples/config.json`](examples/config.json)；缺失字段使用默认值。
@@ -209,7 +222,7 @@ cargo run -- --preview /tmp/osd.png
 
 cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf`，退出时清理。只有 OSD 可见、MPRIS 状态为 Playing 且 `visualizer.enabled=true` 时才会运行；OSD 隐藏或暂停时立即杀掉子进程，不占用后台资源。
 
-## 运行时协议
+## 📡 运行时协议
 
 前端读取后端写入的：
 
@@ -220,7 +233,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 
-## 调试
+## 🔍 调试
 
 ```bash
 # 查看当前状态文件
@@ -233,6 +246,10 @@ cosmic-meta-osd -v
 cosmic-meta-osd --preview /tmp/osd.png
 ```
 
-## 许可证
+## 📄 许可证
 
 MIT — 见 [LICENSE](LICENSE)。
+
+---
+
+> 🤖 本项目的代码由 AI 生成。
