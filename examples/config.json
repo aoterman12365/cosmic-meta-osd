@@ -49,6 +49,7 @@
       "padding_y": 8,
       "gap": 10,
       "clock_size": 48,
+      "cover_radius": 10,
       "show_clock": true,
       "show_cover": true,
       "show_title": true,

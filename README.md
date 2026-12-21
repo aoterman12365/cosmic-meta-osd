@@ -33,10 +33,10 @@ cosmic-meta-osd (this repository, Rust workspace)
 ## Features
 
 - `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
-- Workspace pills with deduplicated app icons, active highlighting, urgent border, minimized dimming and `+N` overflow
+- Workspace pills with the workspace number on top and deduplicated app icons below (active highlighting, urgent border, minimized dimming, `+N` overflow); pill height matches the media capsule when present
 - Scratchpad: the backend exposes scratchpad windows as a normal workspace entry with a different name (default `scratch`, configurable in backend `backend.json`); the same workspace pill code renders them, with no separate frontend widget
 - Media capsule on the right side of the OSD:
-  - Circular album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a plain circular clock when no cover or no media
+  - Rounded-rectangle album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a rounded-rectangle clock face when no cover or no media (radius configurable via `cover_radius`)
   - Title, artists, album, progress bar and play/pause/stop status icon
   - Configurable cava audio visualizer bars read non-blockingly from a raw ASCII cava subprocess
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
@@ -130,7 +130,8 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `width` | `270` | Total capsule width (logical px, including padding) |
 | `padding_x` / `padding_y` | `10` / `8` | Capsule padding |
 | `gap` | `10` | Gap between cover, text column and visualizer column |
-| `clock_size` | `48` | Circular cover clock diameter (logical px) |
+| `clock_size` | `48` | Cover clock area size (logical px, rounded square) |
+| `cover_radius` | `10` | Cover/clock face corner radius (logical px) |
 | `row_gap` | `4` | Gap between text/progress rows |
 | `show_clock` | `true` | Draw clock ticks and hands on the circular face |
 | `show_cover` | `true` | Show album cover (if false, use a plain clock face) |

@@ -66,6 +66,7 @@ struct MediaConfig {
     padding_y: f32,
     gap: f32,
     clock_size: f32,
+    cover_radius: f32,
     row_gap: f32,
     show_clock: bool,
     show_cover: bool,
@@ -105,6 +106,7 @@ impl Default for MediaConfig {
             padding_y: 8.0,
             gap: 10.0,
             clock_size: 48.0,
+            cover_radius: 10.0,
             row_gap: 4.0,
             show_clock: true,
             show_cover: true,
@@ -143,7 +145,7 @@ struct CoverCache {
     url: String,
     source: Option<image::RgbaImage>,
     failed: bool,
-    circle: Option<(u32, Pixmap)>,
+    rounded: Option<(u32, u32, Pixmap)>,
 }
 
 impl CoverCache {
@@ -154,7 +156,7 @@ impl CoverCache {
         self.url = url.to_string();
         self.source = None;
         self.failed = false;
-        self.circle = None;
+        self.rounded = None;
         let Some(path) = art_url_to_path(url) else {
             self.failed = true;
             return;
@@ -168,20 +170,22 @@ impl CoverCache {
         }
     }
 
-    fn circle(&mut self, px: u32) -> Option<&Pixmap> {
-        let need = match &self.circle {
-            Some((p, _)) if *p == px => return self.circle.as_ref().map(|(_, pix)| pix),
+    fn rounded(&mut self, px: u32, radius_px: u32) -> Option<&Pixmap> {
+        let need = match &self.rounded {
+            Some((p, r, _)) if *p == px && *r == radius_px => {
+                return self.rounded.as_ref().map(|(_, _, pix)| pix)
+            }
             _ => true,
         };
         if need {
-            self.circle = None;
+            self.rounded = None;
             if let Some(src) = &self.source {
-                if let Some(pix) = make_circle_cover(src, px) {
-                    self.circle = Some((px, pix));
+                if let Some(pix) = make_rounded_cover(src, px, radius_px) {
+                    self.rounded = Some((px, radius_px, pix));
                 }
             }
         }
-        self.circle.as_ref().map(|(_, pix)| pix)
+        self.rounded.as_ref().map(|(_, _, pix)| pix)
     }
 }
 
@@ -248,6 +252,7 @@ impl MediaWidget {
         c.padding_y = val_f32(Some(v), "padding_y", c.padding_y).clamp(0.0, 64.0);
         c.gap = val_f32(Some(v), "gap", c.gap).clamp(0.0, 64.0);
         c.clock_size = val_f32(Some(v), "clock_size", c.clock_size).clamp(16.0, 256.0);
+        c.cover_radius = val_f32(Some(v), "cover_radius", c.cover_radius).clamp(0.0, 128.0);
         c.row_gap = val_f32(Some(v), "row_gap", c.row_gap).clamp(0.0, 32.0);
         c.show_clock = val_bool(Some(v), "show_clock", c.show_clock);
         c.show_cover = val_bool(Some(v), "show_cover", c.show_cover);
@@ -583,11 +588,13 @@ impl Widget for MediaWidget {
         let clock_left = content_left;
         let clock_top = clock_cy - clock_d / 2.0;
 
-        // Cover or plain clock face.
+        // Rounded-rectangle cover or plain clock face.
+        let cover_radius = cfg.px(self.cfg.cover_radius).min(clock_d / 2.0);
+        let cover_radius_px = (cover_radius * RENDER_SCALE as f32).round() as u32;
         let cover_px = (clock_d * RENDER_SCALE as f32).round().max(8.0) as u32;
         let mut drew_cover = false;
         if has_media && self.cfg.show_cover && !info.art_url.is_empty() {
-            if let Some(pix) = self.cover.circle(cover_px) {
+            if let Some(pix) = self.cover.rounded(cover_px, cover_radius_px) {
                 let dx = (clock_left * RENDER_SCALE as f32).round() as i32;
                 let dy = (clock_top * RENDER_SCALE as f32).round() as i32;
                 canvas.draw_pixmap_px(dx, dy, pix, 1.0);
@@ -599,16 +606,32 @@ impl Widget for MediaWidget {
                 .cfg
                 .cover_overlay
                 .unwrap_or_else(|| Rgba::new(0.0, 0.0, 0.0, 0.28));
-            canvas.fill_circle(clock_cx, clock_cy, clock_d / 2.0, overlay);
+            canvas.fill_round_rect(
+                clock_left,
+                clock_top,
+                clock_d,
+                clock_d,
+                cover_radius,
+                overlay,
+            );
         } else {
             let face = self.cfg.clock_face_color.unwrap_or_else(|| Rgba::new(1.0, 1.0, 1.0, 0.10));
-            canvas.fill_circle(clock_cx, clock_cy, clock_d / 2.0, face);
+            canvas.fill_round_rect(
+                clock_left,
+                clock_top,
+                clock_d,
+                clock_d,
+                cover_radius,
+                face,
+            );
         }
         let ring_color = cfg.colors.border.with_alpha(cfg.colors.border.a.max(0.22));
-        canvas.stroke_circle(
-            clock_cx,
-            clock_cy,
-            clock_d / 2.0 - cfg.px(0.5),
+        canvas.stroke_round_rect(
+            clock_left + cfg.px(0.5),
+            clock_top + cfg.px(0.5),
+            (clock_d - cfg.px(1.0)).max(1.0),
+            (clock_d - cfg.px(1.0)).max(1.0),
+            (cover_radius - cfg.px(0.5)).max(0.0),
             ring_color,
             cfg.px(1.0),
         );
@@ -1054,7 +1077,7 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-fn make_circle_cover(src: &image::RgbaImage, px: u32) -> Option<Pixmap> {
+fn make_rounded_cover(src: &image::RgbaImage, px: u32, radius_px: u32) -> Option<Pixmap> {
     let (w, h) = src.dimensions();
     if w == 0 || h == 0 || px == 0 {
         return None;
@@ -1070,12 +1093,17 @@ fn make_circle_cover(src: &image::RgbaImage, px: u32) -> Option<Pixmap> {
         image::imageops::FilterType::Lanczos3,
     );
     let c = px as f32 / 2.0;
-    let radius = px as f32 / 2.0 - 0.5;
+    let r = (radius_px as f32).clamp(0.0, c);
+    let inner = (c - r).max(0.0);
     for (x, y, pixel) in resized.enumerate_pixels_mut() {
-        let dx = x as f32 + 0.5 - c;
-        let dy = y as f32 + 0.5 - c;
-        let dist = (dx * dx + dy * dy).sqrt();
-        let cov = (radius - dist + 0.5).clamp(0.0, 1.0);
+        let pxf = x as f32 + 0.5 - c;
+        let pyf = y as f32 + 0.5 - c;
+        let qx = pxf.abs() - inner;
+        let qy = pyf.abs() - inner;
+        let dist = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt()
+            + qx.max(qy).min(0.0)
+            - r;
+        let cov = (0.5 - dist).clamp(0.0, 1.0);
         let a = (pixel[3] as f32 * cov).round() as u8;
         pixel[3] = a;
     }
