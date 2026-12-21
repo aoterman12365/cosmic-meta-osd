@@ -2,47 +2,58 @@
 
 中文 | [English](README.md)
 
-一个轻量级的「按住 Meta 显示工作区图标 OSD」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
+一个用 Rust 编写的轻量级「按住 Meta 显示工作区 / 暂存区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
 
-它在按住 Meta 时渲染一个顶部居中（位置可配置）的工作区 pill 与应用图标浮层。它与后端状态采集完全解耦：配套守护进程 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) 负责监听合成器和输入设备，并写入两个只读运行时文件；本前端只读取文件并绘制。
-
-不使用 GTK、不使用 Python、不依赖 Rust 运行时，只依赖 Wayland client + Cairo/Pango + `json-c`。
+它只读取后端 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) 发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia` 和 `cosmic-text` 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
 
 ## 架构
 
 ```text
-cosmic-meta-osd-daemon
-  ├── provider 插件（COSMIC / niri / sway / scroll / Hyprland / mango）
-  ├── 监听 evdev 的 Meta 按下/松开
-  ├── 解析 .desktop 与图标主题
+cosmic-meta-osd-daemon（后端）
+  ├── 内置 Rust providers（COSMIC / niri / sway / scroll / Hyprland / mango）
+  ├── evdev Meta 监听、desktop/icon 解析与 PNG 图标缓存
   └── 原子写入：
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区 + scratchpad + meta_held
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
-                    │  (inotify + 原子 rename)
-                    ▼
-cosmic-meta-osd（本仓库）
-  └── 只读这些文件，用 Cairo/Pango 绘制 layer-shell OSD
+
+cosmic-meta-osd（本仓库，Rust workspace）
+  ├── crates/osd-core             配置、状态解析、canvas/文字、widget trait/registry、Wayland 辅助
+  ├── crates/widget-workspaces    工作区 pill 与应用图标
+  ├── crates/widget-separator     垂直分隔线
+  ├── crates/widget-scratchpad    暂存区应用展示（图标 + 标题）
+  ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
+  └── crates/cosmic-meta-osd      可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
-前端不连接 compositor 的工作区协议，不扫描 `.desktop`，也不打开输入设备；所有数据都来自 `cosmic-meta-osd-daemon` 维护的状态文件。
+- 媒体元数据由前端通过 MPRIS D-Bus（`org.mpris.MediaPlayer2.Player`）直接读取，不会写进后端 `state.json`。
+- 前端不扫描 `.desktop`，也不读取输入设备；工作区、图标和暂存区信息都来自后端运行时文件。
+- 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
+- cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
 
 ## 功能
 
-- 通过 `wlr-layer-shell` 支持上/下/左/右及角落位置
-- 圆角工作区 pill：工作区编号 + 去重后的应用图标
-- 活动工作区高亮、urgent 工作区边框、最小化窗口图标变暗
-- 图标超过 `max_icons` 时显示 `+N`
-- 约 1 秒内热加载 `config.json`
-- 通过 runtime 目录 inotify 热更新状态和图标
-- 后端停止更新 `updated_ms` 后自动隐藏（过期保护）
-- 可配置颜色（`#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`、`transparent`）、尺寸、间距、字体、透明度和位置
+- 通过 `wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
+- 工作区 pill：编号 + 去重应用图标，活动高亮、urgent 边框、最小化变暗、`+N` 溢出显示
+- 暂存区 pill：显示后端 `state.json` 的 `scratchpad` 应用（图标 + 标题，可配置标签和数量）；为空时自动隐藏并折叠相邻分隔线
+- 媒体胶囊（位于 OSD 右侧）：
+  - 圆形专辑封面与时钟合并：封面作为表盘，叠加刻度、时针/分针/秒针；无封面或无媒体时回退为圆形时钟
+  - 歌曲标题、歌手、专辑、播放进度条、播放/暂停/停止状态图标
+  - 可配置的 cava 音频可视化条（从 cava raw ASCII 子进程非阻塞读取）
+  - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
+  - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
+  - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
+- `layout` + `widgets.<name>` 配置；支持 `separator`、`workspaces`、`scratchpad`、`media`
+- 约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json`
+- 后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
+- 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
 
 ## 依赖
 
-- 支持 `zwlr_layer_shell_v1`（`wlr-layer-shell-unstable-v1`）和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
-- 正在运行的 `cosmic-meta-osd-daemon`：https://github.com/aoterman12365/cosmic-meta-osd-daemon
-- 打包构建需要启用 flakes 的 Nix（也可以手动编译）
+- 支持 `zwlr_layer_shell_v1` 和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
+- 正在运行的 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon)
+- 可选的 `cava`（1.0+，用于音频可视化；不在 `PATH` 时自动禁用可视化而不影响其它功能）
+- 打包构建需要启用 flakes 的 Nix（也可以直接 `cargo build`）
 
 ## 使用 Nix flake
 
@@ -55,15 +66,25 @@ nix run github:aoterman12365/cosmic-meta-osd
 
 # 或作为 flake input
 inputs.cosmic-meta-osd.url = "github:aoterman12365/cosmic-meta-osd";
-# 然后使用 inputs.cosmic-meta-osd.packages.${pkgs.system}.default
+# 使用 inputs.cosmic-meta-osd.packages.${pkgs.system}.default
+```
+
+开发：
+
+```bash
+nix develop
+cargo build
+cargo test
+# 从运行时文件和配置渲染一张 PNG，便于不依赖 Wayland 调试界面
+cargo run -- --preview /tmp/osd.png
 ```
 
 ## 配置
 
 配置路径：`~/.config/cosmic-meta-osd/config.json`  
-可用 `COSMIC_META_OSD_CONFIG=/path/to/config.json` 覆盖。
+可用 `COSMIC_META_OSD_CONFIG=/path/to/config.json` 覆盖。示例见 [`examples/config.json`](examples/config.json)；缺失字段使用默认值。
 
-示例见 [`examples/config.json`](examples/config.json)，缺失字段会使用默认值。
+### 基础 / 旧版兼容字段
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -72,90 +93,105 @@ inputs.cosmic-meta-osd.url = "github:aoterman12365/cosmic-meta-osd";
 | `ui_scale` | `1.0` | 整体缩放控件、字体、padding、圆角和图标 |
 | `icon_size` | `22` | 图标逻辑尺寸 |
 | `max_icons` | `5` | 每个工作区最多显示的图标数（1–16），超出显示 `+N` |
-| `font_family` | `Sans` | Pango 字体族 |
-| `number_font_size` | `15` | 工作区编号/占位字体大小（px） |
-| `more_font_size` | `11` | `+N` 字体大小（px） |
+| `font_family` | `Sans` | 字体族（使用 fontconfig / cosmic-text 回退，支持中文） |
+| `number_font_size` | `15` | 工作区编号/占位字体大小（逻辑像素） |
+| `more_font_size` | `11` | `+N` 字体大小 |
 | `padding_x` / `padding_y` | `10` / `8` | OSD 外层 padding |
-| `pill_padding_x` / `pill_padding_y` | `10` / `5` | 工作区 pill padding |
-| `pill_gap` / `item_gap` | `6` / `5` | pill 间距 / 内部元素间距 |
+| `pill_padding_x` / `pill_padding_y` | `10` / `5` | 工作区/暂存区 pill padding |
+| `pill_gap` / `item_gap` | `6` / `5` | widget 间距 / 内部元素间距 |
 | `osd_radius` / `pill_radius` | `18` / `13` | 外层 / pill 圆角 |
 | `border_width` | `1` | 边框宽度 |
 | `minimized_opacity` | `0.45` | 全部窗口最小化时的图标透明度 |
-| `colors.background` | `rgba(18, 19, 24, 0.88)` | OSD 背景 |
-| `colors.border` | `rgba(255, 255, 255, 0.10)` | OSD 边框 |
-| `colors.pill` | `rgba(255, 255, 255, 0.08)` | 非活动 pill 填充 |
-| `colors.pill_border` | `rgba(255, 255, 255, 0.04)` | 非活动 pill 边框 |
-| `colors.pill_active` | `#a1c0eb` | 活动 pill 填充 |
-| `colors.pill_active_border` | `rgba(255, 255, 255, 0.30)` | 活动 pill 边框 |
-| `colors.urgent` | `#e06c75` | urgent pill 边框 |
-| `colors.text` | `rgba(255, 255, 255, 0.92)` | 非活动文字 |
-| `colors.text_active` | `#12141a` | 活动 pill 文字 |
+| `colors.*` | 见示例 | 颜色支持 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`、`transparent` |
 
-> 如果明显增大 `icon_size` / `ui_scale`，建议同时增大后端配置 `~/.config/cosmic-meta-osd/backend.json` 中的 `icon_px`，避免预渲染 PNG 放大模糊。
-
-## 运行时文件（只读约定）
-
-前端读取：
-
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`
-- `icons.json` 中引用的 PNG 文件
-
-测试时可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。
-
-前端使用的 `state.json` 字段：
+### 插件布局
 
 ```json
-{
-  "version": 1,
-  "seq": 42,
-  "updated_ms": 10979378,
-  "compositor": "cosmic",
-  "meta_held": true,
-  "workspaces": [
-    {
-      "id": 1,
-      "name": "1",
-      "active": true,
-      "urgent": false,
-      "hidden": false,
-      "windows": [
-        {
-          "app_id": "foot",
-          "title": "...",
-          "minimized": false,
-          "maximized": false,
-          "activated": true,
-          "sticky": false
-        }
-      ]
-    }
-  ]
-}
+"layout": ["workspaces", "separator", "scratchpad", "separator", "media"]
 ```
 
-`icons.json` 把 `app_id` 映射到后端预渲染的 PNG 路径：
+- 每个数组元素按顺序实例化一个 widget；支持 `name:实例名` 形式（例如 `"separator:2"`），其配置可写在 `widgets["separator:2"]` 或回退到 `widgets.separator`。
+- `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `scratchpad` 为空被隐藏，或 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
+- 默认布局为 `["workspaces", "separator", "scratchpad", "separator", "media"]`。
 
-```json
-{
-  "version": 1,
-  "icon_px": 64,
-  "theme": "Papirus-Dark",
-  "icons": {
-    "foot": "/run/user/1000/cosmic-meta-osd/icons/icon-1234abcd.png"
-  }
-}
-```
+### `widgets.separator`
 
-## systemd 用户服务
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `spacing` | `9` | 分隔线占用的逻辑宽度 |
+| `line_width` | `1` | 竖线宽度 |
+| `height_fraction` | `0.56` | 竖线高度占内容高度的比例 |
+| `alpha` | `0.55` | 线条透明度系数 |
+| `color` | 未设置 | 可选颜色覆盖；默认使用 `colors.border` 并提升到可见透明度 |
 
-示例见 [`examples/cosmic-meta-osd.service`](examples/cosmic-meta-osd.service)。通常前端和守护进程都在 `graphical-session.target` 上启动，并设置 `ConditionEnvironment=WAYLAND_DISPLAY`。
+### `widgets.scratchpad`
+
+后端在 `state.json.scratchpad` 中提供暂存区窗口列表（字段同工作区窗口：`app_id` / `title` / `minimized` / ...）。前端按 `app_id` 去重显示图标和标题；列表为空时该 widget 隐藏。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `label` | `Scratch` | 暂存区 pill 的标签文字；设为空字符串则不显示标签 |
+| `show_titles` | `true` | 是否在图标后显示窗口标题（自动省略） |
+| `max_items` | `3` | 最多显示的应用数（1–16），超出显示 `+N` |
+| `title_max_width` | `100` | 单个标题最大逻辑宽度 |
+| `label_font_size` / `title_font_size` | `11` / `12` | 标签/标题字体大小 |
+
+### `widgets.media`
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `width` | `270` | 媒体胶囊总宽度（逻辑像素，包含 padding） |
+| `padding_x` / `padding_y` | `10` / `8` | 胶囊内边距 |
+| `gap` | `10` | 封面、文字列、可视化列之间的间距 |
+| `clock_size` | `48` | 圆形封面时钟直径（逻辑像素） |
+| `row_gap` | `4` | 文字/进度条行间距 |
+| `show_clock` | `true` | 是否在圆形表盘上绘制刻度与指针 |
+| `show_cover` | `true` | 是否显示专辑封面（关闭后使用纯色圆形表盘） |
+| `show_title` / `show_artist` / `show_album` | `true` / `true` / `false` | 是否显示标题 / 歌手 / 专辑 |
+| `show_progress` | `true` | 是否显示播放进度条 |
+| `show_status` | `true` | 是否显示播放/暂停/停止状态图标 |
+| `show_when_no_media` | `true` | 无媒体时是否仍显示媒体胶囊；设为 `false` 则隐藏 |
+| `no_media_mode` | `clock` | 无媒体行为：`clock`（默认，回退为圆形时钟；无占位文字时缩成仅时钟胶囊）、`placeholder`（显示占位文字）、`hide`（完全隐藏） |
+| `placeholder_title` / `placeholder_artist` | `""` / `""` | 无媒体或 `clock`/`placeholder` 模式下的占位文字 |
+| `title_font_size` / `artist_font_size` / `album_font_size` | `13.5` / `11.5` / `10.5` | 字体大小 |
+| `title_color` / `artist_color` / `album_color` | 未设置 | 可选颜色覆盖 |
+| `progress_height` | `3` | 进度条高度 |
+| `progress_color` | `colors.pill_active` | 进度条填充颜色 |
+| `clock.show_ticks` / `clock.show_hands` / `clock.show_second_hand` | `true` | 时钟刻度 / 指针 / 秒针开关 |
+| `clock.face_color` / `clock.hand_color` / `clock.second_color` / `clock.tick_color` / `clock.cover_overlay` | 未设置 | 表盘/指针/秒针/刻度/封面上遮罩的颜色覆盖 |
+| `visualizer.enabled` | `true` | 也兼容顶层 `show_visualizer` |
+| `visualizer.bars` | `12` | 可视化条数量（1–64，同时用于 cava 的 `bars`） |
+| `visualizer.width` / `height` / `gap` | `48` / `36` / `2` | 可视化列逻辑尺寸与条间距 |
+| `visualizer.color` | `colors.pill_active` | 可视化条颜色 |
+| `visualizer.show_when_paused` | `true` | 暂停时是否仍显示静止的基线；`false` 时暂停隐藏可视化条 |
+| `visualizer.cava_path` | `cava` | cava 可执行文件路径 |
+| `visualizer.framerate` | `30` | cava 刷新率 |
+| `visualizer.sensitivity` | `100` | cava 灵敏度百分比（cava 语法，100 为默认，200 为两倍） |
+| `visualizer.input_method` / `visualizer.input_source` | `pipewire` / `auto` | cava 输入方式；PipeWire 异常时可改为 `pulse` / `auto` |
+
+cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf`，退出时清理。只有 OSD 可见、MPRIS 状态为 Playing 且 `visualizer.enabled=true` 时才会运行；OSD 隐藏或暂停时立即杀掉子进程，不占用后台资源。
+
+## 运行时协议
+
+前端读取后端写入的：
+
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`、`scratchpad[]`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
+
+可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 
 ## 调试
 
 ```bash
-cosmic-meta-osd -v
+# 查看当前状态文件
 cosmic-meta-osd --print-state
+
+# 详细日志
+cosmic-meta-osd -v
+
+# 用当前配置/状态/图标渲染 PNG（不需要 Wayland）
+cosmic-meta-osd --preview /tmp/osd.png
 ```
 
 ## 许可证

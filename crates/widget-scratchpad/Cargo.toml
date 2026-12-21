@@ -1,0 +1,13 @@
+[package]
+name = "widget-scratchpad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Scratchpad applications widget for cosmic-meta-osd"
+
+[dependencies]
+serde_json.workspace = true
+tiny-skia.workspace = true
+osd-core.workspace = true

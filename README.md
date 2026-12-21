@@ -1,161 +1,197 @@
 # cosmic-meta-osd
 
-[中文说明](README.zh-CN.md) | English
+[中文](README.zh-CN.md) | English
 
-A lightweight "hold Meta" workspace icon OSD frontend for Wayland compositors that support `wlr-layer-shell`.
+A lightweight Rust Wayland frontend that shows workspace pills, scratchpad apps and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
 
-It renders a top-center (or configurable) overlay with workspace pills and application icons while Meta is held. It is completely decoupled from compositor state collection: the companion daemon [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) watches the compositor and input devices and writes two read-only runtime files; this frontend only reads them and renders.
-
-No GTK, no Python, no Rust runtime. Only Wayland client + Cairo/Pango + `json-c`.
+It only reads the runtime files published by the backend [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia` and `cosmic-text`. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
 
 ## Architecture
 
 ```text
-cosmic-meta-osd-daemon
-  ├── provider plugins (COSMIC / niri / sway / scroll / Hyprland / mango)
-  ├── evdev Meta press/release monitoring
-  ├── .desktop + icon theme resolver
-  └── writes:
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json
+cosmic-meta-osd-daemon (backend)
+  ├── built-in Rust providers (COSMIC / niri / sway / scroll / Hyprland / mango)
+  ├── evdev Meta monitoring, desktop-entry/icon resolution and PNG icon cache
+  └── atomic writes:
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces + scratchpad + meta_held
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
-                    │  (inotify + atomic rename)
-                    ▼
-cosmic-meta-osd (this repository)
-  └── reads files, draws layer-shell OSD with Cairo/Pango
+
+cosmic-meta-osd (this repository, Rust workspace)
+  ├── crates/osd-core             config, state parsing, canvas/text, widget trait/registry
+  ├── crates/widget-workspaces    workspace pills and app icons
+  ├── crates/widget-separator     vertical separator
+  ├── crates/widget-scratchpad    scratchpad app display (icons + titles)
+  ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
+  └── crates/cosmic-meta-osd      binary: Wayland layer-shell, inotify, main loop
 ```
 
-The frontend never talks to the compositor's workspace protocols, never scans `.desktop` files, and never opens input devices. All data comes from the state files owned by `cosmic-meta-osd-daemon`.
+- Media metadata is queried directly from MPRIS D-Bus (`org.mpris.MediaPlayer2.Player`) by the frontend; it is never copied into the backend `state.json`.
+- The frontend does not scan `.desktop` files or open input devices; workspaces, icons and scratchpad state come from the backend files.
+- Widgets are Rust workspace crates registered through a `Widget` trait + `WidgetRegistry`; the `layout` array controls their order.
+- cava is started only when the OSD is visible, media is playing and visualizer is enabled; it is stopped immediately on hide or pause.
 
 ## Features
 
-- Top/bottom/left/right configurable placement via `wlr-layer-shell`
-- Rounded workspace pills with workspace number and deduplicated app icons
-- Active workspace highlight, urgent workspace border, minimized icon dimming
-- Optional overflow count (`+N`) when a workspace has more icons than `max_icons`
-- Hot reload of `config.json` via polling `stat()` (~1 s)
-- Hot reload of state/icons via `inotify` on the runtime directory
-- Automatic hide when the daemon stops updating `updated_ms` (stale state guard)
-- Configurable colors (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `transparent`), sizes, spacing, fonts, opacity and position
+- `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
+- Workspace pills with deduplicated app icons, active highlighting, urgent border, minimized dimming and `+N` overflow
+- Scratchpad pill fed by backend `state.json.scratchpad`: app icons + titles, configurable label/count; hidden (and adjacent separators collapsed) when empty
+- Media capsule on the right side of the OSD:
+  - Circular album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a plain circular clock when no cover or no media
+  - Title, artists, album, progress bar and play/pause/stop status icon
+  - Configurable cava audio visualizer bars read non-blockingly from a raw ASCII cava subprocess
+  - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
+  - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
+  - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
+- `layout` + `widgets.<name>` config; built-in widgets: `workspaces`, `separator`, `scratchpad`, `media`
+- `config.json` hot reloads within about a second; inotify hot reloads `state.json` / `icons.json`
+- OSD automatically hides if backend `updated_ms` is older than 3 seconds
+- Old `config.json` fields keep working; a default layout is used when `layout` is omitted
 
-## Requirements
+## Dependencies
 
-- A Wayland compositor supporting `zwlr_layer_shell_v1` (`wlr-layer-shell-unstable-v1`) and `wl_shm` (COSMIC, niri, sway, scroll, Hyprland, etc.)
-- A running `cosmic-meta-osd-daemon` from https://github.com/aoterman12365/cosmic-meta-osd-daemon
-- Nix with flakes enabled for the packaged build (manual compilation is also possible)
+- A Wayland compositor supporting `zwlr_layer_shell_v1` and `wl_shm` (COSMIC, niri, sway, scroll, Hyprland, ...)
+- Running [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon)
+- Optional `cava` (1.0+, for audio visualization; if not found on `PATH`, visualization is disabled and everything else keeps working)
+- Nix with flakes for the packaged build (or plain `cargo build`)
 
-## Usage with Nix flakes
+## Nix flake
 
 ```bash
-# Build
+# build
 nix build github:aoterman12365/cosmic-meta-osd
 
-# Run from the flake
+# run directly from the flake
 nix run github:aoterman12365/cosmic-meta-osd
 
-# Or add as a flake input
+# or use it as a flake input
 inputs.cosmic-meta-osd.url = "github:aoterman12365/cosmic-meta-osd";
-# then use inputs.cosmic-meta-osd.packages.${pkgs.system}.default
+# inputs.cosmic-meta-osd.packages.${pkgs.system}.default
+```
+
+Development:
+
+```bash
+nix develop
+cargo build
+cargo test
+# render current runtime state/config to PNG without Wayland
+cargo run -- --preview /tmp/osd.png
 ```
 
 ## Configuration
 
 Config path: `~/.config/cosmic-meta-osd/config.json`  
-Override: `COSMIC_META_OSD_CONFIG=/path/to/config.json`
+Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/config.json`](examples/config.json); missing fields use defaults.
 
-An example is in [`examples/config.json`](examples/config.json). Missing keys keep their defaults.
+### Basic / legacy-compatible fields
 
-| Key | Default | Description |
+| Field | Default | Description |
 | --- | --- | --- |
 | `position` | `top-center` | `top-center`, `top-left`, `top-right`, `bottom-center`, `bottom-left`, `bottom-right` |
-| `margin_top` / `margin_bottom` / `margin_left` / `margin_right` | `48` / `48` / `24` / `24` | Layer-shell margins in logical pixels |
-| `ui_scale` | `1.0` | Scales widget sizes, fonts, paddings, radii and icons |
-| `icon_size` | `22` | Logical icon size |
-| `max_icons` | `5` | Maximum icons shown per workspace (1–16), overflow shown as `+N` |
-| `font_family` | `Sans` | Pango font family |
-| `number_font_size` | `15` | Workspace number/fallback font size (px) |
-| `more_font_size` | `11` | `+N` font size (px) |
+| `margin_top` / `margin_bottom` / `margin_left` / `margin_right` | `48` / `48` / `24` / `24` | layer-shell margins (logical pixels) |
+| `ui_scale` | `1.0` | Scales widgets, fonts, paddings, radii and icons |
+| `icon_size` | `22` | Icon logical size |
+| `max_icons` | `5` | Max icons per workspace (1–16); overflow shows `+N` |
+| `font_family` | `Sans` | Font family (fontconfig / cosmic-text fallback, CJK supported) |
+| `number_font_size` | `15` | Workspace number/placeholder font size (logical px) |
+| `more_font_size` | `11` | `+N` font size |
 | `padding_x` / `padding_y` | `10` / `8` | Outer OSD padding |
-| `pill_padding_x` / `pill_padding_y` | `10` / `5` | Workspace pill padding |
-| `pill_gap` / `item_gap` | `6` / `5` | Spacing between pills / items |
-| `osd_radius` / `pill_radius` | `18` / `13` | Corner radii |
+| `pill_padding_x` / `pill_padding_y` | `10` / `5` | Workspace/scratchpad pill padding |
+| `pill_gap` / `item_gap` | `6` / `5` | Widget gap / inner item gap |
+| `osd_radius` / `pill_radius` | `18` / `13` | Outer / pill corner radius |
 | `border_width` | `1` | Border width |
-| `minimized_opacity` | `0.45` | Opacity of icons whose windows are all minimized |
-| `colors.background` | `rgba(18, 19, 24, 0.88)` | OSD background |
-| `colors.border` | `rgba(255, 255, 255, 0.10)` | OSD border |
-| `colors.pill` | `rgba(255, 255, 255, 0.08)` | Inactive pill fill |
-| `colors.pill_border` | `rgba(255, 255, 255, 0.04)` | Inactive pill border |
-| `colors.pill_active` | `#a1c0eb` | Active pill fill |
-| `colors.pill_active_border` | `rgba(255, 255, 255, 0.30)` | Active pill border |
-| `colors.urgent` | `#e06c75` | Urgent pill border |
-| `colors.text` | `rgba(255, 255, 255, 0.92)` | Inactive text |
-| `colors.text_active` | `#12141a` | Active pill text |
+| `minimized_opacity` | `0.45` | Opacity for icons whose windows are all minimized |
+| `colors.*` | see example | Colors accept `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `transparent` |
 
-> If you increase `icon_size` / `ui_scale` significantly, also increase `icon_px` in `~/.config/cosmic-meta-osd/backend.json` (daemon config) so the pre-rendered PNGs stay sharp.
-
-## Runtime files (read-only contract)
-
-The frontend reads:
-
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`
-- PNGs referenced by `icons.json`
-
-Override runtime dir for testing: `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`
-
-`state.json` fields used by the frontend:
+### Widget layout
 
 ```json
-{
-  "version": 1,
-  "seq": 42,
-  "updated_ms": 10979378,
-  "compositor": "cosmic",
-  "meta_held": true,
-  "workspaces": [
-    {
-      "id": 1,
-      "name": "1",
-      "active": true,
-      "urgent": false,
-      "hidden": false,
-      "windows": [
-        {
-          "app_id": "foot",
-          "title": "...",
-          "minimized": false,
-          "maximized": false,
-          "activated": true,
-          "sticky": false
-        }
-      ]
-    }
-  ]
-}
+"layout": ["workspaces", "separator", "scratchpad", "separator", "media"]
 ```
 
-`icons.json` maps `app_id` to a pre-rendered PNG path:
+- Each entry instantiates one widget in order. `name:instance` entries are supported (e.g. `"separator:2"`); config is read from `widgets["separator:2"]` with fallback to `widgets.separator`.
+- `separator` is special: if there is no visible non-separator widget before or after it (for example `scratchpad` hidden when empty, or `media` hidden in `hide` mode), it collapses automatically so no orphan line remains.
+- Default layout: `["workspaces", "separator", "scratchpad", "separator", "media"]`.
 
-```json
-{
-  "version": 1,
-  "icon_px": 64,
-  "theme": "Papirus-Dark",
-  "icons": {
-    "foot": "/run/user/1000/cosmic-meta-osd/icons/icon-1234abcd.png"
-  }
-}
-```
+### `widgets.separator`
 
-## systemd user service
+| Field | Default | Description |
+| --- | --- | --- |
+| `spacing` | `9` | Total logical width occupied by the separator |
+| `line_width` | `1` | Line thickness |
+| `height_fraction` | `0.56` | Line height as a fraction of content height |
+| `alpha` | `0.55` | Opacity multiplier |
+| `color` | unset | Optional color override; defaults to `colors.border` lifted to a visible alpha |
 
-An example unit is in [`examples/cosmic-meta-osd.service`](examples/cosmic-meta-osd.service). Both this frontend and the daemon are normally started on `graphical-session.target` with `ConditionEnvironment=WAYLAND_DISPLAY`.
+### `widgets.scratchpad`
+
+The backend provides scratchpad windows in `state.json.scratchpad` (same fields as workspace windows: `app_id`, `title`, `minimized`, ...). The frontend deduplicates by `app_id` and shows icon + title; the widget hides when the list is empty.
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `label` | `Scratch` | Label text on the scratchpad pill; empty string hides the label |
+| `show_titles` | `true` | Show ellipsized window titles after icons |
+| `max_items` | `3` | Max apps shown (1–16), overflow shows `+N` |
+| `title_max_width` | `100` | Max logical width per title |
+| `label_font_size` / `title_font_size` | `11` / `12` | Label/title font sizes |
+
+### `widgets.media`
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `width` | `270` | Total capsule width (logical px, including padding) |
+| `padding_x` / `padding_y` | `10` / `8` | Capsule padding |
+| `gap` | `10` | Gap between cover, text column and visualizer column |
+| `clock_size` | `48` | Circular cover clock diameter (logical px) |
+| `row_gap` | `4` | Gap between text/progress rows |
+| `show_clock` | `true` | Draw clock ticks and hands on the circular face |
+| `show_cover` | `true` | Show album cover (if false, use a plain clock face) |
+| `show_title` / `show_artist` / `show_album` | `true` / `true` / `false` | Toggle title / artist / album |
+| `show_progress` | `true` | Toggle progress bar |
+| `show_status` | `true` | Toggle play/pause/stop icon |
+| `show_when_no_media` | `true` | Keep showing the capsule when no media; `false` hides it |
+| `no_media_mode` | `clock` | `clock` (fallback circular clock; shrinks to a compact clock capsule when no placeholder text), `placeholder` (show placeholder text), `hide` |
+| `placeholder_title` / `placeholder_artist` | `""` / `""` | Placeholder text for no-media modes |
+| `title_font_size` / `artist_font_size` / `album_font_size` | `13.5` / `11.5` / `10.5` | Font sizes |
+| `title_color` / `artist_color` / `album_color` | unset | Optional color overrides |
+| `progress_height` | `3` | Progress bar height |
+| `progress_color` | `colors.pill_active` | Progress bar fill |
+| `clock.show_ticks` / `clock.show_hands` / `clock.show_second_hand` | `true` | Clock tick/hand/second-hand toggles |
+| `clock.face_color` / `clock.hand_color` / `clock.second_color` / `clock.tick_color` / `clock.cover_overlay` | unset | Color overrides |
+| `visualizer.enabled` | `true` | Top-level `show_visualizer` is also accepted |
+| `visualizer.bars` | `12` | Bar count (1–64, also passed to cava `bars`) |
+| `visualizer.width` / `height` / `gap` | `48` / `36` / `2` | Visualizer column logical size and bar gap |
+| `visualizer.color` | `colors.pill_active` | Bar color |
+| `visualizer.show_when_paused` | `true` | Keep idle baseline visible when paused; `false` hides bars while paused |
+| `visualizer.cava_path` | `cava` | cava executable |
+| `visualizer.framerate` | `30` | cava framerate |
+| `visualizer.sensitivity` | `100` | cava sensitivity percentage (cava syntax: 100 default, 200 doubles) |
+| `visualizer.input_method` / `visualizer.input_source` | `pipewire` / `auto` | cava input method/source; switch to `pulse` / `auto` if PipeWire capture misbehaves |
+
+cava's generated config lives at `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf` and is removed on exit. The subprocess runs only while the OSD is visible, MPRIS status is Playing and `visualizer.enabled=true`; it is killed immediately on hide or pause.
+
+## Runtime protocol
+
+Files read by the frontend:
+
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]`, `scratchpad[]`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
+
+Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 
 ## Debugging
 
 ```bash
-cosmic-meta-osd -v
+# dump current state file
 cosmic-meta-osd --print-state
+
+# verbose logs
+cosmic-meta-osd -v
+
+# render the current config/state/icons to PNG without Wayland
+cosmic-meta-osd --preview /tmp/osd.png
 ```
 
 ## License

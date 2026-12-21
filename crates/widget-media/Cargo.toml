@@ -1,0 +1,17 @@
+[package]
+name = "widget-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "MPRIS media capsule widget with cover clock and cava visualizer for cosmic-meta-osd"
+
+[dependencies]
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tiny-skia.workspace = true
+image.workspace = true
+zbus.workspace = true
+osd-core.workspace = true

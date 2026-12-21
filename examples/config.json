@@ -30,5 +30,62 @@
     "urgent": "#e06c75",
     "text": "rgba(255, 255, 255, 0.92)",
     "text_active": "#12141a"
+  },
+  "layout": ["workspaces", "separator", "scratchpad", "separator", "media"],
+  "widgets": {
+    "separator": {
+      "spacing": 9,
+      "line_width": 1,
+      "height_fraction": 0.56,
+      "alpha": 0.55
+    },
+    "scratchpad": {
+      "label": "Scratch",
+      "show_titles": true,
+      "max_items": 3,
+      "title_max_width": 100,
+      "label_font_size": 11,
+      "title_font_size": 12
+    },
+    "media": {
+      "width": 270,
+      "padding_x": 10,
+      "padding_y": 8,
+      "gap": 10,
+      "clock_size": 48,
+      "show_clock": true,
+      "show_cover": true,
+      "show_title": true,
+      "show_artist": true,
+      "show_album": false,
+      "show_progress": true,
+      "show_status": true,
+      "show_when_no_media": true,
+      "no_media_mode": "clock",
+      "placeholder_title": "",
+      "placeholder_artist": "",
+      "title_font_size": 13.5,
+      "artist_font_size": 11.5,
+      "album_font_size": 10.5,
+      "progress_height": 3,
+      "clock": {
+        "show_ticks": true,
+        "show_hands": true,
+        "show_second_hand": true
+      },
+      "visualizer": {
+        "enabled": true,
+        "bars": 12,
+        "width": 48,
+        "height": 36,
+        "gap": 2,
+        "show_when_paused": true,
+        "cava_path": "cava",
+        "framerate": 30,
+        "sensitivity": 100,
+        "input_method": "pipewire",
+        "input_source": "auto"
+      }
+    }
   }
 }

@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/osd-core",
+  "crates/widget-workspaces",
+  "crates/widget-separator",
+  "crates/widget-scratchpad",
+  "crates/widget-media",
+  "crates/cosmic-meta-osd",
+]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+license = "MIT"
+authors = ["aoterman12365"]
+repository = "https://github.com/aoterman12365/cosmic-meta-osd"
+
+[workspace.dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skia = "0.12"
+cosmic-text = "0.19"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+zbus = { version = "5.11", default-features = false, features = ["async-io", "blocking-api"] }
+osd-core = { path = "crates/osd-core" }
+widget-workspaces = { path = "crates/widget-workspaces" }
+widget-separator = { path = "crates/widget-separator" }
+widget-scratchpad = { path = "crates/widget-scratchpad" }
+widget-media = { path = "crates/widget-media" }
+
+[profile.release]
+opt-level = 2
+lto = "off"
+codegen-units = 16
+debug = false
+strip = true

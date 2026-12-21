@@ -1,0 +1,86 @@
+use crate::config::{widget_config, OsdConfig};
+use crate::icons::IconStore;
+use crate::render::{Canvas, Rect, Size};
+use crate::runtime::RuntimeState;
+use crate::text::TextEngine;
+use serde_json::Value;
+use std::collections::HashMap;
+
+pub struct MeasureEnv<'a> {
+    pub cfg: &'a OsdConfig,
+    pub state: &'a RuntimeState,
+    pub text: &'a mut TextEngine,
+    pub now_ms: i64,
+}
+
+pub struct DrawEnv<'a> {
+    pub cfg: &'a OsdConfig,
+    pub state: &'a RuntimeState,
+    pub icons: &'a mut IconStore,
+    pub text: &'a mut TextEngine,
+    pub now_ms: i64,
+}
+
+pub trait Widget {
+    fn name(&self) -> &'static str;
+    fn configure(&mut self, cfg: &Value, osd: &OsdConfig);
+    fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size>;
+    fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect);
+    fn is_separator(&self) -> bool {
+        false
+    }
+    fn set_visible(&mut self, _visible: bool) {}
+    fn tick(&mut self, _now_ms: i64) -> bool {
+        false
+    }
+    fn animation_interval_ms(&self) -> Option<u32> {
+        None
+    }
+}
+
+pub type WidgetFactory = fn() -> Box<dyn Widget>;
+
+#[derive(Default)]
+pub struct WidgetRegistry {
+    factories: HashMap<&'static str, WidgetFactory>,
+}
+
+impl WidgetRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, name: &'static str, factory: WidgetFactory) {
+        self.factories.insert(name, factory);
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.factories.contains_key(name)
+    }
+
+    pub fn build(&self, cfg: &OsdConfig) -> Vec<Box<dyn Widget>> {
+        let mut out: Vec<Box<dyn Widget>> = Vec::new();
+        for entry in &cfg.layout {
+            let base = entry.split(':').next().unwrap_or(entry);
+            let Some(factory) = self.factories.get(base) else {
+                eprintln!("cosmic-meta-osd: unknown widget in layout: {entry}");
+                continue;
+            };
+            let mut widget = factory();
+            let wcfg = widget_config(cfg, entry).cloned().unwrap_or(Value::Null);
+            widget.configure(&wcfg, cfg);
+            out.push(widget);
+        }
+        out
+    }
+
+    /// Reconfigure widgets in place when layout did not change.
+    pub fn reconfigure(&self, widgets: &mut [Box<dyn Widget>], cfg: &OsdConfig) {
+        for (i, entry) in cfg.layout.iter().enumerate() {
+            if let Some(w) = widgets.get_mut(i) {
+                let wcfg = widget_config(cfg, entry).cloned().unwrap_or(Value::Null);
+                w.configure(&wcfg, cfg);
+            }
+        }
+    }
+}
