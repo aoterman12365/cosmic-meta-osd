@@ -3,8 +3,14 @@ use osd_core::icons::IconStore;
 use osd_core::render::{Canvas, Rect, Size, RENDER_SCALE};
 use osd_core::runtime::RuntimeState;
 use osd_core::text::{TextEngine, WEIGHT_BOLD, WEIGHT_NORMAL};
-use osd_core::{DrawEnv, MeasureEnv, Widget};
+use osd_core::{DrawEnv, MeasureEnv, Widget, WidgetAction};
 use serde_json::Value;
+
+struct HitPill {
+    rect: Rect,
+    id: i64,
+    name: String,
+}
 
 pub struct WorkspacesWidget {
     icon_scale: f32,
@@ -13,6 +19,8 @@ pub struct WorkspacesWidget {
     divider_width: f32,
     divider_alpha: f32,
     divider_color: Option<Rgba>,
+    hit_pills: Vec<HitPill>,
+    hovered_id: Option<i64>,
 }
 
 impl WorkspacesWidget {
@@ -24,6 +32,8 @@ impl WorkspacesWidget {
             divider_width: 0.5,
             divider_alpha: 0.24,
             divider_color: None,
+            hit_pills: Vec::new(),
+            hovered_id: None,
         }
     }
 }
@@ -41,6 +51,7 @@ struct AppGroup {
 }
 
 struct Pill {
+    id: i64,
     name: String,
     active: bool,
     urgent: bool,
@@ -94,6 +105,7 @@ fn build_pills(state: &RuntimeState, cfg: &OsdConfig) -> Vec<Pill> {
         let overflow = groups.len() - shown;
         groups.truncate(shown);
         pills.push(Pill {
+            id: ws.id,
             name,
             active: ws.active,
             urgent: ws.urgent,
@@ -244,8 +256,46 @@ impl Widget for WorkspacesWidget {
             self.divider_width,
             self.divider_alpha,
             self.divider_color,
+            &mut self.hit_pills,
+            self.hovered_id,
         );
     }
+
+    fn pointer_move(&mut self, x: f32, y: f32) -> bool {
+        let found = self
+            .hit_pills
+            .iter()
+            .find(|p| point_in(p.rect, x, y))
+            .map(|p| p.id);
+        if found != self.hovered_id {
+            self.hovered_id = found;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn pointer_leave(&mut self) -> bool {
+        if self.hovered_id.take().is_some() {
+            true
+        } else {
+            false
+        }
+    }
+
+    fn click(&mut self, x: f32, y: f32) -> Option<WidgetAction> {
+        self.hit_pills
+            .iter()
+            .find(|p| point_in(p.rect, x, y))
+            .map(|p| WidgetAction::ActivateWorkspace {
+                id: p.id,
+                name: p.name.clone(),
+            })
+    }
+}
+
+fn point_in(r: Rect, x: f32, y: f32) -> bool {
+    x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 }
 
 fn draw_workspaces(
@@ -261,7 +311,10 @@ fn draw_workspaces(
     divider_width: f32,
     divider_alpha: f32,
     divider_color: Option<Rgba>,
+    hit_pills: &mut Vec<HitPill>,
+    hovered_id: Option<i64>,
 ) {
+    hit_pills.clear();
     let pill_pad_x = cfg.px(cfg.pill_padding_x);
     let pill_pad_y = cfg.px(cfg.pill_padding_y);
     let pill_gap = cfg.px(cfg.pill_gap);
@@ -324,23 +377,27 @@ fn draw_workspaces(
 
     for (pill, m) in layout.pills.iter().zip(layout.metrics.iter()) {
         let pw = m.width;
-        canvas.fill_round_rect(
-            x,
-            rect.y,
-            pw,
-            pill_h,
-            pill_r,
-            if pill.active {
-                cfg.colors.pill_active
-            } else {
-                cfg.colors.pill
-            },
-        );
+        let hovered = hovered_id == Some(pill.id);
+        hit_pills.push(HitPill {
+            rect: Rect::new(x, rect.y, pw, pill_h),
+            id: pill.id,
+            name: pill.name.clone(),
+        });
+        let bg = if pill.active {
+            cfg.colors.pill_active
+        } else if hovered {
+            Rgba::new(1.0, 1.0, 1.0, 0.15)
+        } else {
+            cfg.colors.pill
+        };
+        canvas.fill_round_rect(x, rect.y, pw, pill_h, pill_r, bg);
         if border_w > 0.0 {
             let border = if pill.urgent {
                 cfg.colors.urgent
             } else if pill.active {
                 cfg.colors.pill_active_border
+            } else if hovered {
+                cfg.colors.pill_active_border.with_alpha(0.20)
             } else {
                 cfg.colors.pill_border
             };

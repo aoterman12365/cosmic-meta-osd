@@ -130,6 +130,18 @@ cargo run -- --preview /tmp/osd.png
 - `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
 - 默认布局为 `["system", "separator", "workspaces", "separator", "media"]`。
 
+### `hot_edge`
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | 是否启用热边呼出 Dock（示例和当前配置里为 `true`） |
+| `edge` | `top` | 触发热边：`top`、`bottom`、`left`、`right` |
+| `size` | `2` | 热边厚度（逻辑像素） |
+| `length` | `320` | 热边感应段长度（逻辑像素，居中放置） |
+| `hide_delay_ms` | `600` | 鼠标离开 OSD 后的隐藏延迟（毫秒） |
+
+热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。点击通过 `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` 发给后端，由后端 provider 转换为对应合成器的工作区切换命令。
+
 ### `widgets.system`
 
 位于布局中的最左侧，渲染为圆角正方形；内部按 `items` 配置顺序从上到下等间距排列横向进度条，每行居中叠加数值文字。
@@ -230,6 +242,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` 系统指标及 `updated_ms`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（`activate_workspace`、`refresh`）
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

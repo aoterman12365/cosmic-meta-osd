@@ -21,6 +21,11 @@ pub struct DrawEnv<'a> {
     pub now_ms: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WidgetAction {
+    ActivateWorkspace { id: i64, name: String },
+}
+
 pub trait Widget {
     fn name(&self) -> &'static str;
     fn configure(&mut self, cfg: &Value, osd: &OsdConfig);
@@ -40,6 +45,15 @@ pub trait Widget {
         false
     }
     fn animation_interval_ms(&self) -> Option<u32> {
+        None
+    }
+    fn pointer_move(&mut self, _x: f32, _y: f32) -> bool {
+        false
+    }
+    fn pointer_leave(&mut self) -> bool {
+        false
+    }
+    fn click(&mut self, _x: f32, _y: f32) -> Option<WidgetAction> {
         None
     }
 }

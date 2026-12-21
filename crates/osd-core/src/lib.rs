@@ -5,7 +5,7 @@ pub mod runtime;
 pub mod text;
 pub mod widget;
 
-pub use config::{load_config, parse_config, widget_config, OsdConfig, Rgba};
+pub use config::{load_config, parse_config, widget_config, HotEdgeConfig, OsdConfig, Rgba};
 pub use icons::IconStore;
 pub use render::{Canvas, Rect, Size, RENDER_SCALE};
 pub use runtime::{
@@ -13,4 +13,4 @@ pub use runtime::{
     RuntimeState, SystemInfo, WindowInfo, WorkspaceInfo, STATE_STALE_MS,
 };
 pub use text::{TextEngine, WEIGHT_BOLD, WEIGHT_MEDIUM, WEIGHT_NORMAL, WEIGHT_SEMIBOLD};
-pub use widget::{DrawEnv, MeasureEnv, Widget, WidgetFactory, WidgetRegistry};
+pub use widget::{DrawEnv, MeasureEnv, Widget, WidgetAction, WidgetFactory, WidgetRegistry};

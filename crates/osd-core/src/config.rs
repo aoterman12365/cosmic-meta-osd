@@ -64,6 +64,27 @@ impl Default for OsdColors {
 }
 
 #[derive(Clone, Debug)]
+pub struct HotEdgeConfig {
+    pub enabled: bool,
+    pub edge: String,
+    pub size: f32,
+    pub length: f32,
+    pub hide_delay_ms: i64,
+}
+
+impl Default for HotEdgeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            edge: "top".into(),
+            size: 2.0,
+            length: 320.0,
+            hide_delay_ms: 600,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct OsdConfig {
     pub position: String,
     pub margin_top: i32,
@@ -89,6 +110,7 @@ pub struct OsdConfig {
     pub colors: OsdColors,
     pub layout: Vec<String>,
     pub widgets: serde_json::Map<String, Value>,
+    pub hot_edge: HotEdgeConfig,
 }
 
 pub const DEFAULT_LAYOUT: &[&str] = &["system", "separator", "workspaces", "separator", "media"];
@@ -120,6 +142,7 @@ impl Default for OsdConfig {
             colors: OsdColors::default(),
             layout: DEFAULT_LAYOUT.iter().map(|s| s.to_string()).collect(),
             widgets: serde_json::Map::new(),
+            hot_edge: HotEdgeConfig::default(),
         }
     }
 }
@@ -318,6 +341,18 @@ pub fn parse_config(text: &str) -> OsdConfig {
     }
     if let Some(obj) = root.get("widgets").and_then(|v| v.as_object()) {
         c.widgets = obj.clone();
+    }
+    if let Some(he) = root.get("hot_edge").filter(|v| v.is_object()) {
+        let he = Some(he);
+        c.hot_edge.enabled = val_bool(he, "enabled", c.hot_edge.enabled);
+        let edge = val_str(he, "edge", &c.hot_edge.edge).to_ascii_lowercase();
+        c.hot_edge.edge = match edge.as_str() {
+            "left" | "right" | "bottom" | "top" => edge,
+            _ => "top".into(),
+        };
+        c.hot_edge.size = val_f32(he, "size", c.hot_edge.size).clamp(1.0, 32.0);
+        c.hot_edge.length = val_f32(he, "length", c.hot_edge.length).clamp(32.0, 4096.0);
+        c.hot_edge.hide_delay_ms = val_i64(he, "hide_delay_ms", c.hot_edge.hide_delay_ms).clamp(0, 5000);
     }
 
     // Clamp to sensible ranges (same policy as the C frontend).

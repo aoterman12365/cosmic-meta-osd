@@ -130,6 +130,18 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 - `separator` is special: if there is no visible non-separator widget before or after it (for example `media` hidden in `hide` mode), it collapses automatically so no orphan line remains.
 - Default layout: `["system", "separator", "workspaces", "separator", "media"]`.
 
+### `hot_edge`
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `enabled` | `false` | Enable hot-edge dock reveal (`true` in the example and current config) |
+| `edge` | `top` | Trigger edge: `top`, `bottom`, `left`, `right` |
+| `size` | `2` | Hot-edge thickness (logical px) |
+| `length` | `320` | Length of the centered trigger segment (logical px) |
+| `hide_delay_ms` | `600` | Delay before hiding after the pointer leaves (ms) |
+
+While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` to the daemon, whose provider translates them into the appropriate compositor command.
+
 ### `widgets.system`
 
 Placed on the far left of the layout, rendered as a rounded square. Rows are laid out evenly from top to bottom in the order of `items`; each row is a horizontal progress bar with centered value text overlaid.
@@ -230,6 +242,7 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` metrics and `updated_ms`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`activate_workspace`, `refresh`)
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 

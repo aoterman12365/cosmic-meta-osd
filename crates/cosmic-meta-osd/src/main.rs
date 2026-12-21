@@ -2,19 +2,23 @@ use osd_core::config::load_config;
 use osd_core::render::{Canvas, Rect as DrawRect, RENDER_SCALE};
 use osd_core::{
     monotonic_ms, read_file_limited, DrawEnv, IconStore, MeasureEnv, OsdConfig, RuntimePaths,
-    RuntimeState, TextEngine, Widget, WidgetRegistry, STATE_STALE_MS,
+    RuntimeState, TextEngine, Widget, WidgetAction, WidgetRegistry, STATE_STALE_MS,
 };
 use std::ffi::CString;
 use std::fs;
+use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::Duration;
 use tiny_skia::{IntSize, Pixmap};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_compositor, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+    wl_surface,
 };
-use wayland_client::{delegate_noop, Connection, Dispatch, Proxy, QueueHandle};
+use wayland_client::{delegate_noop, Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 const OSD_NAMESPACE: &str = "cosmic-meta-osd";
@@ -336,6 +340,15 @@ struct ShmBuffer {
     buffer: wl_buffer::WlBuffer,
     ptr: *mut u8,
     len: usize,
+    pw: u32,
+    ph: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PointerTarget {
+    None,
+    Osd,
+    Hot,
 }
 
 struct App {
@@ -370,6 +383,22 @@ struct App {
     argb_buf: Vec<u8>,
     base_dirty: bool,
     last_revisions: Vec<u64>,
+    // interactivity / dock mode
+    meta_visible: bool,
+    hot_shown: bool,
+    hide_at: Option<i64>,
+    pointer_inside_osd: bool,
+    pointer_on_hot: bool,
+    pointer_target: PointerTarget,
+    pointer_pos: (f32, f32),
+    pointer: Option<wl_pointer::WlPointer>,
+    _seat: Option<wl_seat::WlSeat>,
+    hot_surface: Option<wl_surface::WlSurface>,
+    hot_layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+    hot_buffer: Option<ShmBuffer>,
+    hot_configured: bool,
+    hot_closed: bool,
+    hot_signature: String,
     // inotify
     inotify_fd: RawFd,
     watch_wd: i32,
@@ -391,6 +420,16 @@ impl App {
         }
         self.configured = false;
         self.closed = false;
+        if self.pointer_target == PointerTarget::Osd {
+            self.pointer_target = if self.pointer_on_hot {
+                PointerTarget::Hot
+            } else {
+                PointerTarget::None
+            };
+        }
+        self.pointer_inside_osd = false;
+        self.pointer_pos = (0.0, 0.0);
+        self.clear_pointer_hover();
     }
 
     fn create_surface(&mut self, qh: &QueueHandle<Self>, w: u32, h: u32) {
@@ -432,12 +471,77 @@ impl App {
         );
         ls.set_size(self.req_w, self.req_h);
         let region = self.compositor.create_region(qh, ());
+        region.add(0, 0, self.req_w as i32, self.req_h as i32);
         surface.set_input_region(Some(&region));
         region.destroy();
         surface.commit();
         self.surface = Some(surface);
         self.layer_surface = Some(ls);
         let _ = self.conn.flush();
+    }
+
+    fn make_shm_buffer(
+        &self,
+        qh: &QueueHandle<Self>,
+        pw: u32,
+        ph: u32,
+        pixels: &[u8],
+    ) -> Option<ShmBuffer> {
+        let stride = pw * 4;
+        let size = (stride * ph) as usize;
+        if pixels.len() != size {
+            return None;
+        }
+        let fd = unsafe {
+            libc::memfd_create(
+                b"cosmic-meta-osd\0".as_ptr() as *const libc::c_char,
+                libc::MFD_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return None;
+        }
+        if unsafe { libc::ftruncate(fd, size as libc::off_t) } < 0 {
+            unsafe { libc::close(fd) };
+            return None;
+        }
+        let ptr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                size,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_SHARED,
+                fd,
+                0,
+            )
+        };
+        if ptr == libc::MAP_FAILED {
+            unsafe { libc::close(fd) };
+            return None;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr as *mut u8, size);
+        }
+        let file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let pool = self.shm.create_pool(file.as_fd(), size as i32, qh, ());
+        let buffer = pool.create_buffer(
+            0,
+            pw as i32,
+            ph as i32,
+            stride as i32,
+            wl_shm::Format::Argb8888,
+            qh,
+            (),
+        );
+        pool.destroy();
+        drop(file);
+        Some(ShmBuffer {
+            buffer,
+            ptr: ptr as *mut u8,
+            len: size,
+            pw,
+            ph,
+        })
     }
 
     fn render_buffer(&mut self, qh: &QueueHandle<Self>, layout: &Layout, now_ms: i64) {
@@ -516,56 +620,11 @@ impl App {
         if pixels.len() != size {
             return;
         }
-        let fd = unsafe {
-            libc::memfd_create(
-                b"cosmic-meta-osd\0".as_ptr() as *const libc::c_char,
-                libc::MFD_CLOEXEC,
-            )
+        let Some(shm_buf) = self.make_shm_buffer(qh, pw, ph, &self.argb_buf) else {
+            return;
         };
-        if fd < 0 {
-            return;
-        }
-        if unsafe { libc::ftruncate(fd, size as libc::off_t) } < 0 {
-            unsafe { libc::close(fd) };
-            return;
-        }
-        let ptr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                size,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
-                fd,
-                0,
-            )
-        };
-        if ptr == libc::MAP_FAILED {
-            unsafe { libc::close(fd) };
-            return;
-        }
-        unsafe {
-            std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr as *mut u8, size);
-        }
-        let file = unsafe { std::fs::File::from_raw_fd(fd) };
-        let pool = self
-            .shm
-            .create_pool(file.as_fd(), size as i32, qh, ());
-        let buffer = pool.create_buffer(
-            0,
-            pw as i32,
-            ph as i32,
-            stride as i32,
-            wl_shm::Format::Argb8888,
-            qh,
-            (),
-        );
-        pool.destroy();
-        drop(file);
-        self.buffers.push(ShmBuffer {
-            buffer: buffer.clone(),
-            ptr: ptr as *mut u8,
-            len: size,
-        });
+        let buffer = shm_buf.buffer.clone();
+        self.buffers.push(shm_buf);
         if let Some(surface) = &self.surface {
             surface.attach(Some(&buffer), 0, 0);
             surface.damage_buffer(0, 0, pw as i32, ph as i32);
@@ -666,20 +725,234 @@ impl App {
         true
     }
 
+    fn send_control(&self, payload: serde_json::Value) {
+        let path = self.paths.runtime_dir.join("control.sock");
+        if let Ok(mut stream) = UnixStream::connect(path) {
+            let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+            let mut line = payload.to_string();
+            line.push('\n');
+            let _ = stream.write_all(line.as_bytes());
+        }
+    }
+
+    fn update_pointer_hover(&mut self) {
+        let (x, y) = self.pointer_pos;
+        let mut changed = false;
+        for w in self.widgets.iter_mut() {
+            if w.pointer_move(x, y) {
+                changed = true;
+            }
+        }
+        if changed {
+            self.base_dirty = true;
+            self.redraw_pending = true;
+        }
+    }
+
+    fn clear_pointer_hover(&mut self) {
+        let mut changed = false;
+        for w in self.widgets.iter_mut() {
+            if w.pointer_leave() {
+                changed = true;
+            }
+        }
+        if changed {
+            self.base_dirty = true;
+            self.redraw_pending = true;
+        }
+    }
+
+    fn handle_osd_click(&mut self) {
+        let (x, y) = self.pointer_pos;
+        let mut action = None;
+        for w in self.widgets.iter_mut() {
+            if let Some(a) = w.click(x, y) {
+                action = Some(a);
+                break;
+            }
+        }
+        if let Some(WidgetAction::ActivateWorkspace { id, name }) = action {
+            self.send_control(serde_json::json!({
+                "action": "activate_workspace",
+                "id": id,
+                "name": name,
+            }));
+            self.log(&format!("click: activate workspace id={id} name={name}"));
+        }
+    }
+
+    fn on_osd_enter(&mut self, x: f32, y: f32) {
+        self.pointer_target = PointerTarget::Osd;
+        self.pointer_inside_osd = true;
+        self.pointer_pos = (x, y);
+        self.hide_at = None;
+        self.update_pointer_hover();
+    }
+
+    fn on_osd_leave(&mut self) {
+        self.pointer_inside_osd = false;
+        if self.pointer_target == PointerTarget::Osd {
+            self.pointer_target = if self.pointer_on_hot {
+                PointerTarget::Hot
+            } else {
+                PointerTarget::None
+            };
+        }
+        self.clear_pointer_hover();
+        if !self.meta_visible && self.hot_shown && self.hide_at.is_none() {
+            let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
+            self.hide_at = Some(monotonic_ms() + delay);
+        }
+    }
+
+    fn on_hot_enter(&mut self) {
+        self.pointer_target = PointerTarget::Hot;
+        self.pointer_on_hot = true;
+        self.hot_shown = true;
+        self.hide_at = None;
+        self.send_control(serde_json::json!({ "action": "refresh" }));
+        self.redraw_pending = true;
+    }
+
+    fn on_hot_leave(&mut self) {
+        self.pointer_on_hot = false;
+        if self.pointer_target == PointerTarget::Hot {
+            self.pointer_target = if self.pointer_inside_osd {
+                PointerTarget::Osd
+            } else {
+                PointerTarget::None
+            };
+        }
+        if !self.meta_visible && self.hot_shown && !self.pointer_inside_osd && self.hide_at.is_none() {
+            let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
+            self.hide_at = Some(monotonic_ms() + delay);
+        }
+    }
+
+    fn destroy_hot_surface(&mut self) {
+        if let Some(ls) = self.hot_layer_surface.take() {
+            ls.destroy();
+        }
+        if let Some(s) = self.hot_surface.take() {
+            s.destroy();
+        }
+        if let Some(buf) = self.hot_buffer.take() {
+            buf.buffer.destroy();
+            unsafe {
+                libc::munmap(buf.ptr as *mut libc::c_void, buf.len);
+            }
+        }
+        self.hot_configured = false;
+        self.hot_closed = false;
+        if self.pointer_target == PointerTarget::Hot {
+            self.pointer_target = PointerTarget::None;
+        }
+        self.pointer_on_hot = false;
+    }
+
+    fn sync_hot_edge(&mut self, qh: &QueueHandle<Self>) {
+        let he = &self.cfg.hot_edge;
+        let sig = format!(
+            "{}|{}|{:.2}|{:.2}",
+            he.enabled, he.edge, he.size, he.length
+        );
+        if sig == self.hot_signature && !self.hot_closed {
+            return;
+        }
+        self.hot_signature = sig;
+        self.destroy_hot_surface();
+        if self.cfg.hot_edge.enabled {
+            self.create_hot_surface(qh);
+        } else {
+            self.hot_shown = false;
+            self.hide_at = None;
+            self.pointer_on_hot = false;
+        }
+    }
+
+    fn create_hot_surface(&mut self, qh: &QueueHandle<Self>) {
+        let he = self.cfg.hot_edge.clone();
+        let length = he.length.max(32.0).round() as u32;
+        let thick = he.size.max(1.0).round() as u32;
+        let (w, h) = match he.edge.as_str() {
+            "left" | "right" => (thick, length),
+            _ => (length, thick),
+        };
+        if w == 0 || h == 0 {
+            return;
+        }
+        let surface = self.compositor.create_surface(qh, ());
+        surface.set_buffer_scale(RENDER_SCALE as i32);
+        let ls = self.layer_shell.get_layer_surface(
+            &surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Overlay,
+            "cosmic-meta-osd-hotedge".into(),
+            qh,
+            (),
+        );
+        let mut anchor = zwlr_layer_surface_v1::Anchor::empty();
+        match he.edge.as_str() {
+            "bottom" => anchor |= zwlr_layer_surface_v1::Anchor::Bottom,
+            "left" => anchor |= zwlr_layer_surface_v1::Anchor::Left,
+            "right" => anchor |= zwlr_layer_surface_v1::Anchor::Right,
+            _ => anchor |= zwlr_layer_surface_v1::Anchor::Top,
+        }
+        ls.set_anchor(anchor);
+        ls.set_margin(0, 0, 0, 0);
+        ls.set_exclusive_zone(0);
+        ls.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::None);
+        ls.set_size(w, h);
+        let region = self.compositor.create_region(qh, ());
+        region.add(0, 0, w as i32, h as i32);
+        surface.set_input_region(Some(&region));
+        region.destroy();
+        let pw = (w * RENDER_SCALE).max(1);
+        let ph = (h * RENDER_SCALE).max(1);
+        let pixels = vec![0u8; (pw * ph * 4) as usize];
+        self.hot_buffer = self.make_shm_buffer(qh, pw, ph, &pixels);
+        surface.commit();
+        self.hot_surface = Some(surface);
+        self.hot_layer_surface = Some(ls);
+        self.hot_configured = false;
+        self.hot_closed = false;
+        self.log("hot edge surface created");
+        let _ = self.conn.flush();
+    }
+
     fn state_is_fresh(&self, now_ms: i64) -> bool {
         self.state_loaded && self.state.is_fresh(now_ms)
     }
 
     fn update_visibility(&mut self, now_ms: i64) -> bool {
-        let fresh = self.state_is_fresh(now_ms);
-        if fresh == self.visible {
+        let meta = self.state_is_fresh(now_ms);
+        self.meta_visible = meta;
+        let mut want = meta;
+        if !want && self.hot_shown {
+            if self.pointer_inside_osd || self.pointer_on_hot {
+                self.hide_at = None;
+                want = true;
+            } else if let Some(t) = self.hide_at {
+                if now_ms < t {
+                    want = true;
+                } else {
+                    self.hot_shown = false;
+                    self.hide_at = None;
+                }
+            } else {
+                let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
+                self.hide_at = Some(now_ms + delay);
+                want = true;
+            }
+        }
+        if want == self.visible {
             return false;
         }
-        self.visible = fresh;
+        self.visible = want;
         for w in self.widgets.iter_mut() {
-            w.set_visible(fresh);
+            w.set_visible(want);
         }
-        if !fresh {
+        if !want {
             self.destroy_surface();
             let _ = self.conn.flush();
         } else {
@@ -849,6 +1122,16 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        let is_osd = state
+            .layer_surface
+            .as_ref()
+            .map(|l| l.id() == proxy.id())
+            .unwrap_or(false);
+        let is_hot = state
+            .hot_layer_surface
+            .as_ref()
+            .map(|l| l.id() == proxy.id())
+            .unwrap_or(false);
         match event {
             zwlr_layer_surface_v1::Event::Configure {
                 serial,
@@ -857,19 +1140,138 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
             } => {
                 proxy.ack_configure(serial);
                 let _ = (width, height);
-                state.configured = true;
-                state.redraw_pending = true;
-                state.next_anim_ms = 0;
+                if is_osd {
+                    state.configured = true;
+                    state.redraw_pending = true;
+                    state.next_anim_ms = 0;
+                } else if is_hot {
+                    state.hot_configured = true;
+                    state.log("hot edge configured");
+                    if let (Some(surface), Some(buf)) =
+                        (state.hot_surface.as_ref(), state.hot_buffer.as_ref())
+                    {
+                        surface.attach(Some(&buf.buffer), 0, 0);
+                        surface.damage_buffer(0, 0, buf.pw as i32, buf.ph as i32);
+                        surface.commit();
+                        let _ = state.conn.flush();
+                    }
+                }
             }
             zwlr_layer_surface_v1::Event::Closed => {
-                if state
-                    .layer_surface
-                    .as_ref()
-                    .map(|l| l.id() == proxy.id())
-                    .unwrap_or(false)
-                {
+                if is_osd {
                     state.closed = true;
                     state.redraw_pending = true;
+                } else if is_hot {
+                    state.hot_closed = true;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for App {
+    fn event(
+        state: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _data: &(),
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities { capabilities } = event {
+            let has_pointer = match capabilities {
+                WEnum::Value(caps) => caps.contains(wl_seat::Capability::Pointer),
+                _ => false,
+            };
+            if has_pointer {
+                if state.pointer.is_none() {
+                    state.log("seat pointer created");
+                    state.pointer = Some(seat.get_pointer(qh, ()));
+                }
+            } else if let Some(p) = state.pointer.take() {
+                p.release();
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for App {
+    fn event(
+        state: &mut Self,
+        _pointer: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_pointer::Event::Enter {
+                surface,
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                if state
+                    .surface
+                    .as_ref()
+                    .map(|s| s.id() == surface.id())
+                    .unwrap_or(false)
+                {
+                    state.log(&format!("pointer enter osd x={surface_x} y={surface_y}"));
+                    state.on_osd_enter(surface_x as f32, surface_y as f32);
+                } else if state
+                    .hot_surface
+                    .as_ref()
+                    .map(|s| s.id() == surface.id())
+                    .unwrap_or(false)
+                {
+                    state.log("pointer enter hot");
+                    state.on_hot_enter();
+                } else {
+                    state.log("pointer enter other surface");
+                }
+            }
+            wl_pointer::Event::Leave { surface, .. } => {
+                if state
+                    .surface
+                    .as_ref()
+                    .map(|s| s.id() == surface.id())
+                    .unwrap_or(false)
+                {
+                    state.log("pointer leave osd");
+                    state.on_osd_leave();
+                } else if state
+                    .hot_surface
+                    .as_ref()
+                    .map(|s| s.id() == surface.id())
+                    .unwrap_or(false)
+                {
+                    state.log("pointer leave hot");
+                    state.on_hot_leave();
+                }
+            }
+            wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => {
+                if state.pointer_target == PointerTarget::Osd {
+                    state.pointer_pos = (surface_x as f32, surface_y as f32);
+                    state.update_pointer_hover();
+                }
+            }
+            wl_pointer::Event::Button {
+                button,
+                state: button_state,
+                ..
+            } => {
+                if button == 0x110 {
+                    if let WEnum::Value(wl_pointer::ButtonState::Pressed) = button_state {
+                        if state.pointer_target == PointerTarget::Osd {
+                            state.handle_osd_click();
+                        }
+                    }
                 }
             }
             _ => {}
@@ -898,6 +1300,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     let layer_shell = globals
         .bind::<zwlr_layer_shell_v1::ZwlrLayerShellV1, _, _>(&qh, 1..=4, ())
         .map_err(|e| format!("bind wlr-layer-shell: {e}"))?;
+    let seat = globals.bind::<wl_seat::WlSeat, _, _>(&qh, 1..=1, ()).ok();
 
     let cfg = load_config(&paths.config_path);
     let registry = build_registry();
@@ -934,11 +1337,27 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         argb_buf: Vec::new(),
         base_dirty: true,
         last_revisions: Vec::new(),
+        meta_visible: false,
+        hot_shown: false,
+        hide_at: None,
+        pointer_inside_osd: false,
+        pointer_on_hot: false,
+        pointer_target: PointerTarget::None,
+        pointer_pos: (0.0, 0.0),
+        pointer: None,
+        _seat: seat,
+        hot_surface: None,
+        hot_layer_surface: None,
+        hot_buffer: None,
+        hot_configured: false,
+        hot_closed: false,
+        hot_signature: String::new(),
         inotify_fd,
         watch_wd: -1,
     };
     app.check_config(true);
     app.setup_watch();
+    app.sync_hot_edge(&qh);
     app.log(&format!(
         "runtime={} config={}",
         paths.runtime_dir.display(),
@@ -952,10 +1371,16 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             app.setup_watch();
         }
         if now >= app.config_check_at {
-            if app.check_config(false) && app.visible {
-                app.destroy_surface();
+            if app.check_config(false) {
+                if app.visible {
+                    app.destroy_surface();
+                }
+                app.sync_hot_edge(&qh);
             }
             app.config_check_at = now + 1000;
+        }
+        if app.hot_closed {
+            app.sync_hot_edge(&qh);
         }
         app.update_visibility(now);
         if app.visible {
@@ -983,9 +1408,15 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             }
         }
 
-        let mut timeout = if app.visible {
+        let mut timeout = if app.meta_visible {
             let stale_at = app.state.updated_ms + STATE_STALE_MS + 50;
             (stale_at - now).clamp(20, 250)
+        } else if app.visible {
+            if let Some(t) = app.hide_at {
+                (t - now).clamp(20, 250)
+            } else {
+                250
+            }
         } else if app.watch_wd < 0 {
             500
         } else {
