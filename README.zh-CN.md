@@ -34,6 +34,7 @@ cosmic-meta-osd-daemon（后端）
 cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
   ├── crates/widget-system        左侧圆角正方形系统指标 widget（进度条 + 居中数值）
+  ├── crates/workspace-empty      空工作区可点击占位窗口组件（适配 sway/Hyprland 等非动态工作区 WM）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
@@ -48,7 +49,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
 ## ✨ 功能亮点
 
 - 🖥 **原生 Wayland**：`wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
-- 🪟 **工作区 pill**：上方小号工作区编号 + 细分隔线，下方更大的去重应用图标（活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；pill 高度自动与媒体胶囊对齐
+- 🪟 **工作区 pill**：上方可配置的工作区标签（序号 / 名称 / 两者同时）+ 细分隔线，下方更大的去重应用图标（活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；pill 高度自动与媒体胶囊对齐
 - 📊 **系统信息 widget**（最左侧圆角正方形）：等间距横向进度条展示电池、温度、CPU、内存，行内居中显示 `前缀 + 数值 + 单位`；显示项、上下顺序、前缀/单位、范围与精度全部可配置
 - 🗂 **暂存区**：后端将暂存窗口作为普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill，零特殊代码
 - 🎵 **媒体胶囊**（位于 OSD 右侧）：
@@ -177,6 +178,10 @@ cargo run -- --preview /tmp/osd.png
 | `number_gap` | `2` | 工作区编号与图标行之间的垂直间距（逻辑像素） |
 | `divider_offset` | `0` | 细分隔线的垂直偏移（逻辑像素，负值上移；当前配置用 `-6.4` 对齐系统电池条下边缘） |
 | `number_offset` | `0` | 工作区编号的额外垂直偏移（逻辑像素，负值上移；当前配置用 `-3.5` 把编号上移） |
+| `label_mode` | `name` | 工作区顶部显示内容：`index`（序号）、`name`（名称）、`both`（两者同时；名称与序号相同时只显示一次） |
+| `label_separator` | `" "` | `label_mode=both` 时序号与名称之间的分隔符 |
+| `empty_workspace.enabled` | `true` | 是否在空工作区显示可点击的空窗口占位组件；关闭后空工作区不显示占位 |
+| `empty_workspace.bg_color` / `border_color` / `window_color` | 未设置 | 空窗口占位组件的背景/边框/窗口轮廓颜色覆盖 |
 | `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | 聚焦窗口图标的高亮背景色（默认匹配 COSMIC 主题蓝色 `#A1C0EB`），支持所有颜色格式 |
 | `focus_border_color` | `#a1c0eb` | 聚焦窗口图标的高亮边框色 |
 | `show_divider` | `true` | 在编号与图标之间绘制一条细横线 |

@@ -48,7 +48,12 @@
       "divider_offset": 0,
       "number_offset": 0.0,
       "focus_bg_color": "rgba(161, 192, 235, 0.24)",
-      "focus_border_color": "#a1c0eb"
+      "focus_border_color": "#a1c0eb",
+      "label_mode": "both",
+      "label_separator": " ",
+      "empty_workspace": {
+        "enabled": true
+      }
     },
     "separator": {
       "spacing": 9,

@@ -34,6 +34,7 @@ cosmic-meta-osd-daemon (backend)
 cosmic-meta-osd (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text/gradient, widget trait/registry
   ├── crates/widget-system        left rounded-square system metrics widget (progress bars + centered values)
+  ├── crates/workspace-empty      clickable empty-workspace placeholder component (for persistent empty workspaces in sway/Hyprland)
   ├── crates/widget-workspaces    workspace pills and app icons
   ├── crates/widget-separator     vertical separator
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
@@ -177,6 +178,10 @@ Data comes from backend `system.json`; if it is older than 5 seconds or the metr
 | `number_gap` | `2` | Vertical gap between the workspace number and icon row (logical px) |
 | `divider_offset` | `0` | Vertical divider offset (logical px, negative moves up; current config uses `-6.4` to align with the bottom of the battery row) |
 | `number_offset` | `0` | Extra vertical offset for the workspace number (logical px, negative moves up; current config uses `-3.5`) |
+| `label_mode` | `name` | Top label content: `index`, `name`, or `both` (collapses to one value when name equals the index) |
+| `label_separator` | `" "` | Separator between index and name in `both` mode |
+| `empty_workspace.enabled` | `true` | Show the clickable empty-window placeholder in empty workspaces; disable to hide it |
+| `empty_workspace.bg_color` / `border_color` / `window_color` | unset | Optional placeholder background/border/window-glyph colors |
 | `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | Focused window icon highlight background (defaults to the COSMIC theme blue `#A1C0EB`); supports all color formats |
 | `focus_border_color` | `#a1c0eb` | Focused window icon highlight border color |
 | `show_divider` | `true` | Draw a thin horizontal divider between the number and icon row |

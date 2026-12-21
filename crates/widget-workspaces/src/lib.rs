@@ -5,6 +5,7 @@ use osd_core::runtime::RuntimeState;
 use osd_core::text::{TextEngine, WEIGHT_BOLD, WEIGHT_NORMAL};
 use osd_core::{DrawEnv, MeasureEnv, Widget, WidgetAction};
 use serde_json::Value;
+use workspace_empty::EmptyWorkspaceComponent;
 
 struct HitWindow {
     rect: Rect,
@@ -25,6 +26,13 @@ fn default_focus_border() -> Rgba {
     Rgba::new(0xa1 as f32 / 255.0, 0xc0 as f32 / 255.0, 0xeb as f32 / 255.0, 1.0)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LabelMode {
+    Index,
+    Name,
+    Both,
+}
+
 pub struct WorkspacesWidget {
     icon_scale: f32,
     number_gap: f32,
@@ -36,6 +44,9 @@ pub struct WorkspacesWidget {
     number_offset: f32,
     focus_bg: Option<Rgba>,
     focus_border: Option<Rgba>,
+    label_mode: LabelMode,
+    label_separator: String,
+    empty_workspace: EmptyWorkspaceComponent,
     hit_windows: Vec<HitWindow>,
     hit_empty: Vec<HitEmpty>,
     hovered_window: Option<String>,
@@ -55,6 +66,9 @@ impl WorkspacesWidget {
             number_offset: 0.0,
             focus_bg: Some(default_focus_bg()),
             focus_border: Some(default_focus_border()),
+            label_mode: LabelMode::Name,
+            label_separator: " ".into(),
+            empty_workspace: EmptyWorkspaceComponent::new(),
             hit_windows: Vec::new(),
             hit_empty: Vec::new(),
             hovered_window: None,
@@ -80,6 +94,7 @@ struct WindowIcon {
 struct Pill {
     id: i64,
     name: String,
+    label: String,
     urgent: bool,
     windows: Vec<WindowIcon>,
     overflow: usize,
@@ -100,17 +115,42 @@ struct Layout {
     height: f32,
 }
 
-fn build_pills(state: &RuntimeState, cfg: &OsdConfig) -> Vec<Pill> {
+fn resolve_label(mode: LabelMode, sep: &str, index: i64, name: &str) -> String {
+    let idx = index.to_string();
+    let name = name.trim();
+    match mode {
+        LabelMode::Index => idx,
+        LabelMode::Name => {
+            if name.is_empty() {
+                idx
+            } else {
+                name.to_string()
+            }
+        }
+        LabelMode::Both => {
+            if name.is_empty() || name == idx {
+                idx
+            } else {
+                format!("{idx}{sep}{name}")
+            }
+        }
+    }
+}
+
+fn build_pills(
+    state: &RuntimeState,
+    cfg: &OsdConfig,
+    label_mode: LabelMode,
+    label_separator: &str,
+) -> Vec<Pill> {
     let mut pills = Vec::new();
-    for ws in &state.workspaces {
+    for (i, ws) in state.workspaces.iter().enumerate() {
         if ws.hidden {
             continue;
         }
-        let name = if ws.name.is_empty() {
-            "?".to_string()
-        } else {
-            ws.name.clone()
-        };
+        let index = if ws.index > 0 { ws.index } else { i as i64 + 1 };
+        let name = ws.name.clone();
+        let label = resolve_label(label_mode, label_separator, index, &name);
         let mut windows: Vec<WindowIcon> = Vec::new();
         for win in &ws.windows {
             let app = if win.app_id.is_empty() {
@@ -139,6 +179,7 @@ fn build_pills(state: &RuntimeState, cfg: &OsdConfig) -> Vec<Pill> {
         pills.push(Pill {
             id: ws.id,
             name,
+            label,
             urgent: ws.urgent,
             windows,
             overflow,
@@ -155,8 +196,11 @@ fn compute_layout(
     number_gap: f32,
     show_divider: bool,
     divider_width: f32,
+    label_mode: LabelMode,
+    label_separator: &str,
+    empty_enabled: bool,
 ) -> Layout {
-    let pills = build_pills(state, cfg);
+    let pills = build_pills(state, cfg, label_mode, label_separator);
     let num_px = cfg.px(cfg.number_font_size);
     let more_px = cfg.px(cfg.more_font_size);
     let pad_x = cfg.px(cfg.pill_padding_x);
@@ -169,7 +213,7 @@ fn compute_layout(
     let mut max_content_h = 0.0f32;
     for (i, pill) in pills.iter().enumerate() {
         let (name_w, name_h) = text.measure(
-            &pill.name,
+            &pill.label,
             num_px,
             WEIGHT_BOLD,
             &cfg.font_family,
@@ -177,8 +221,8 @@ fn compute_layout(
         );
         let mut row_w = 0.0f32;
         let row_h = icon_l;
-        if pill.windows.is_empty() && pill.overflow == 0 {
-            // Clickable empty-window placeholder.
+        if pill.windows.is_empty() && pill.overflow == 0 && empty_enabled {
+            // Clickable empty-window placeholder component.
             row_w = icon_l;
         }
         if !pill.windows.is_empty() {
@@ -248,6 +292,16 @@ impl Widget for WorkspacesWidget {
             )
             .unwrap_or_else(default_focus_border),
         );
+        self.label_mode = match val_str(Some(cfg), "label_mode", "name")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "index" | "number" => LabelMode::Index,
+            "both" => LabelMode::Both,
+            _ => LabelMode::Name,
+        };
+        self.label_separator = val_str(Some(cfg), "label_separator", " ");
+        self.empty_workspace.configure(cfg);
         let color = val_str(Some(cfg), "divider_color", "");
         self.divider_color = if color.is_empty() {
             None
@@ -276,6 +330,9 @@ impl Widget for WorkspacesWidget {
             number_gap,
             self.show_divider,
             divider_width,
+            self.label_mode,
+            &self.label_separator,
+            self.empty_workspace.enabled(),
         );
         if layout.pills.is_empty() {
             let (tw, th) = env
@@ -308,6 +365,9 @@ impl Widget for WorkspacesWidget {
             self.number_offset,
             self.focus_bg,
             self.focus_border,
+            self.label_mode,
+            &self.label_separator,
+            &self.empty_workspace,
             &mut self.hit_windows,
             &mut self.hit_empty,
             self.hovered_window.as_deref(),
@@ -393,6 +453,9 @@ fn draw_workspaces(
     number_offset: f32,
     focus_bg: Option<Rgba>,
     focus_border: Option<Rgba>,
+    label_mode: LabelMode,
+    label_separator: &str,
+    empty: &EmptyWorkspaceComponent,
     hit_windows: &mut Vec<HitWindow>,
     hit_empty: &mut Vec<HitEmpty>,
     hovered_window: Option<&str>,
@@ -422,6 +485,9 @@ fn draw_workspaces(
         num_gap,
         show_divider,
         divider_w,
+        label_mode,
+        label_separator,
+        empty.enabled(),
     );
     if layout.pills.is_empty() {
         let (tw, th) = text.measure("…", num_px, WEIGHT_BOLD, &cfg.font_family, None);
@@ -473,11 +539,11 @@ fn draw_workspaces(
         }
         let text_color = cfg.colors.text;
 
-        // Workspace name near the top, centered.
+        // Workspace label near the top, centered.
         let num_x = x + (pw - m.name_w) / 2.0;
         text.draw(
             canvas,
-            &pill.name,
+            &pill.label,
             num_x,
             number_top + number_dy,
             num_px,
@@ -513,64 +579,24 @@ fn draw_workspaces(
         let row_area_h = (icons_bottom - row_area_top).max(m.row_h);
         let row_y = row_area_top + (row_area_h - m.row_h) / 2.0;
         if pill.windows.is_empty() && pill.overflow == 0 {
-            let is_hovered = hovered_empty == Some(pill.id);
-            let expand = highlight_pad;
-            hit_empty.push(HitEmpty {
-                rect: Rect::new(
-                    cx - expand,
-                    row_y - expand,
-                    icon_l + 2.0 * expand,
-                    icon_l + 2.0 * expand,
-                ),
-                id: pill.id,
-                name: pill.name.clone(),
-            });
-            let placeholder_border = if is_hovered {
-                focus_border.unwrap_or_else(default_focus_border)
-            } else {
-                Rgba {
-                    a: 0.30 * text_color.a,
-                    ..text_color
-                }
-            };
-            let placeholder_bg = if is_hovered {
-                focus_bg.unwrap_or_else(default_focus_bg)
-            } else {
-                Rgba {
-                    a: 0.05,
-                    ..text_color
-                }
-            };
-            canvas.fill_round_rect(cx, row_y, icon_l, icon_l, cfg.px(8.0), placeholder_bg);
-            canvas.stroke_round_rect(
-                cx,
-                row_y,
-                icon_l,
-                icon_l,
-                cfg.px(8.0),
-                placeholder_border,
-                cfg.px(1.1).max(1.0),
-            );
-            // Small empty-window glyph inside the placeholder.
-            let wpad = icon_l * 0.25;
-            let wx = cx + wpad;
-            let wy = row_y + wpad;
-            let ww = (icon_l - 2.0 * wpad).max(4.0);
-            let wh = (icon_l - 2.0 * wpad).max(4.0);
-            let glyph = Rgba {
-                a: (if is_hovered { 0.95 } else { 0.55 }) * text_color.a,
-                ..text_color
-            };
-            canvas.stroke_round_rect(wx, wy, ww, wh, cfg.px(2.2), glyph, cfg.px(1.0));
-            let bar_y = wy + wh * 0.30;
-            canvas.fill_rect(
-                wx + cfg.px(1.2),
-                bar_y,
-                (ww - 2.0 * cfg.px(1.2)).max(1.0),
-                cfg.px(0.8).max(0.7),
-                glyph,
-            );
-            cx += icon_l;
+            if empty.enabled() {
+                let is_hovered = hovered_empty == Some(pill.id);
+                let slot = Rect::new(cx, row_y, icon_l, icon_l);
+                hit_empty.push(HitEmpty {
+                    rect: empty.hit_rect(slot, highlight_pad),
+                    id: pill.id,
+                    name: pill.name.clone(),
+                });
+                empty.draw(
+                    canvas,
+                    slot,
+                    is_hovered,
+                    cfg,
+                    focus_bg.unwrap_or_else(default_focus_bg),
+                    focus_border.unwrap_or_else(default_focus_border),
+                );
+                cx += icon_l;
+            }
         }
         for (k, win) in pill.windows.iter().enumerate() {
             if k > 0 {

@@ -28,6 +28,8 @@ pub struct WorkspaceInfo {
     #[serde(default)]
     pub id: i64,
     #[serde(default)]
+    pub index: i64,
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub active: bool,
@@ -63,10 +65,16 @@ pub fn parse_state(text: &str) -> Option<RuntimeState> {
         return None;
     }
     let f: StateFile = serde_json::from_value(root).ok()?;
+    let mut workspaces = f.workspaces;
+    for (i, w) in workspaces.iter_mut().enumerate() {
+        if w.index <= 0 {
+            w.index = i as i64 + 1;
+        }
+    }
     Some(RuntimeState {
         meta_held: f.meta_held,
         updated_ms: f.updated_ms,
-        workspaces: f.workspaces,
+        workspaces,
         system: SystemInfo::default(),
     })
 }

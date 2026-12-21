@@ -11,3 +11,4 @@ description = "Workspace pills widget for cosmic-meta-osd"
 serde_json.workspace = true
 tiny-skia.workspace = true
 osd-core.workspace = true
+workspace-empty.workspace = true

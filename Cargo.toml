@@ -6,6 +6,7 @@ members = [
   "crates/widget-separator",
   "crates/widget-media",
   "crates/widget-system",
+  "crates/workspace-empty",
   "crates/cosmic-meta-osd",
 ]
 
@@ -31,6 +32,7 @@ widget-workspaces = { path = "crates/widget-workspaces" }
 widget-separator = { path = "crates/widget-separator" }
 widget-media = { path = "crates/widget-media" }
 widget-system = { path = "crates/widget-system" }
+workspace-empty = { path = "crates/workspace-empty" }
 
 [profile.release]
 opt-level = 2
