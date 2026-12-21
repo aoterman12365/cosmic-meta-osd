@@ -771,13 +771,23 @@ impl App {
                 break;
             }
         }
-        if let Some(WidgetAction::ActivateWorkspace { id, name }) = action {
-            self.send_control(serde_json::json!({
-                "action": "activate_workspace",
-                "id": id,
-                "name": name,
-            }));
-            self.log(&format!("click: activate workspace id={id} name={name}"));
+        match action {
+            Some(WidgetAction::ActivateWorkspace { id, name }) => {
+                self.send_control(serde_json::json!({
+                    "action": "activate_workspace",
+                    "id": id,
+                    "name": name,
+                }));
+                self.log(&format!("click: activate workspace id={id} name={name}"));
+            }
+            Some(WidgetAction::FocusWindow { id }) => {
+                self.send_control(serde_json::json!({
+                    "action": "focus_window",
+                    "id": id,
+                }));
+                self.log(&format!("click: focus window id={id}"));
+            }
+            None => {}
         }
     }
 

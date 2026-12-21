@@ -175,6 +175,7 @@ cargo run -- --preview /tmp/osd.png
 | --- | --- | --- |
 | `icon_scale` | `1.6` | 工作区应用图标相对根配置 `icon_size` 的放大倍数 |
 | `number_gap` | `2` | 工作区编号与图标行之间的垂直间距（逻辑像素） |
+| `divider_offset` | `0` | 细分隔线的垂直偏移（逻辑像素，负值上移；当前配置用 `-6.4` 对齐系统电池条下边缘） |
 | `show_divider` | `true` | 在编号与图标之间绘制一条细横线 |
 | `divider_width` | `0.5` | 细线宽度（逻辑像素） |
 | `divider_alpha` | `0.24` | 细线透明度 |
@@ -242,7 +243,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` 系统指标及 `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（`activate_workspace`、`refresh`）
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（`activate_workspace`、`focus_window`、`refresh`）
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

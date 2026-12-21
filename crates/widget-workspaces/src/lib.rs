@@ -12,6 +12,11 @@ struct HitPill {
     name: String,
 }
 
+struct HitWindow {
+    rect: Rect,
+    window_id: String,
+}
+
 pub struct WorkspacesWidget {
     icon_scale: f32,
     number_gap: f32,
@@ -19,8 +24,11 @@ pub struct WorkspacesWidget {
     divider_width: f32,
     divider_alpha: f32,
     divider_color: Option<Rgba>,
+    divider_offset: f32,
     hit_pills: Vec<HitPill>,
+    hit_windows: Vec<HitWindow>,
     hovered_id: Option<i64>,
+    hovered_window: Option<String>,
 }
 
 impl WorkspacesWidget {
@@ -32,8 +40,11 @@ impl WorkspacesWidget {
             divider_width: 0.5,
             divider_alpha: 0.24,
             divider_color: None,
+            divider_offset: 0.0,
             hit_pills: Vec::new(),
+            hit_windows: Vec::new(),
             hovered_id: None,
+            hovered_window: None,
         }
     }
 }
@@ -45,9 +56,11 @@ impl Default for WorkspacesWidget {
 }
 
 #[derive(Clone, Debug)]
-struct AppGroup {
+struct WindowIcon {
+    id: String,
     app_id: String,
-    all_minimized: bool,
+    minimized: bool,
+    focused: bool,
 }
 
 struct Pill {
@@ -55,7 +68,7 @@ struct Pill {
     name: String,
     active: bool,
     urgent: bool,
-    groups: Vec<AppGroup>,
+    windows: Vec<WindowIcon>,
     overflow: usize,
 }
 
@@ -85,31 +98,37 @@ fn build_pills(state: &RuntimeState, cfg: &OsdConfig) -> Vec<Pill> {
         } else {
             ws.name.clone()
         };
-        let mut groups: Vec<AppGroup> = Vec::new();
+        let mut windows: Vec<WindowIcon> = Vec::new();
         for win in &ws.windows {
             let app = if win.app_id.is_empty() {
-                "unknown"
+                "unknown".to_string()
             } else {
-                win.app_id.as_str()
+                win.app_id.clone()
             };
-            if let Some(g) = groups.iter_mut().find(|g| g.app_id == app) {
-                g.all_minimized = g.all_minimized && win.minimized;
-            } else {
-                groups.push(AppGroup {
-                    app_id: app.to_string(),
-                    all_minimized: win.minimized,
-                });
-            }
+            windows.push(WindowIcon {
+                id: win.id.clone(),
+                app_id: app,
+                minimized: win.minimized,
+                focused: win.activated,
+            });
         }
-        let shown = groups.len().min(cfg.max_icons);
-        let overflow = groups.len() - shown;
-        groups.truncate(shown);
+        let total = windows.len();
+        if total > cfg.max_icons {
+            // Keep the focused window visible even if it is beyond the cap.
+            if let Some(pos) = windows.iter().position(|w| w.focused) {
+                if pos >= cfg.max_icons {
+                    windows.swap(pos, cfg.max_icons - 1);
+                }
+            }
+            windows.truncate(cfg.max_icons);
+        }
+        let overflow = total.saturating_sub(windows.len());
         pills.push(Pill {
             id: ws.id,
             name,
             active: ws.active,
             urgent: ws.urgent,
-            groups,
+            windows,
             overflow,
         });
     }
@@ -146,14 +165,14 @@ fn compute_layout(
         );
         let mut row_w = 0.0f32;
         let row_h = icon_l;
-        if !pill.groups.is_empty() {
-            row_w += pill.groups.len() as f32 * icon_l
-                + pill.groups.len().saturating_sub(1) as f32 * item_gap;
+        if !pill.windows.is_empty() {
+            row_w += pill.windows.len() as f32 * icon_l
+                + pill.windows.len().saturating_sub(1) as f32 * item_gap;
         }
         if pill.overflow > 0 {
             let ns = format!("+{}", pill.overflow);
             let (ow, _) = text.measure(&ns, more_px, WEIGHT_NORMAL, &cfg.font_family, None);
-            if !pill.groups.is_empty() {
+            if !pill.windows.is_empty() {
                 row_w += item_gap;
             }
             row_w += ow;
@@ -161,7 +180,7 @@ fn compute_layout(
         let content_w = name_w.max(row_w).max(icon_l);
         let width = (content_w + 2.0 * pad_x).ceil();
         let divider_block = if show_divider {
-            number_gap * 0.5 + divider_width + number_gap * 0.5
+            number_gap + divider_width
         } else {
             number_gap
         };
@@ -200,6 +219,7 @@ impl Widget for WorkspacesWidget {
         self.show_divider = val_bool(Some(cfg), "show_divider", true);
         self.divider_width = val_f32(Some(cfg), "divider_width", 0.5).clamp(0.0, 8.0);
         self.divider_alpha = val_f32(Some(cfg), "divider_alpha", 0.24).clamp(0.0, 1.0);
+        self.divider_offset = val_f32(Some(cfg), "divider_offset", 0.0).clamp(-64.0, 64.0);
         let color = val_str(Some(cfg), "divider_color", "");
         self.divider_color = if color.is_empty() {
             None
@@ -256,34 +276,47 @@ impl Widget for WorkspacesWidget {
             self.divider_width,
             self.divider_alpha,
             self.divider_color,
+            self.divider_offset,
             &mut self.hit_pills,
+            &mut self.hit_windows,
             self.hovered_id,
+            self.hovered_window.as_deref(),
         );
     }
 
     fn pointer_move(&mut self, x: f32, y: f32) -> bool {
-        let found = self
-            .hit_pills
+        let win = self
+            .hit_windows
             .iter()
-            .find(|p| point_in(p.rect, x, y))
-            .map(|p| p.id);
-        if found != self.hovered_id {
-            self.hovered_id = found;
-            true
+            .find(|w| point_in(w.rect, x, y))
+            .map(|w| w.window_id.clone());
+        let pill = if win.is_none() {
+            self.hit_pills
+                .iter()
+                .find(|p| point_in(p.rect, x, y))
+                .map(|p| p.id)
         } else {
-            false
+            None
+        };
+        let changed = win != self.hovered_window || pill != self.hovered_id;
+        if changed {
+            self.hovered_window = win;
+            self.hovered_id = pill;
         }
+        changed
     }
 
     fn pointer_leave(&mut self) -> bool {
-        if self.hovered_id.take().is_some() {
-            true
-        } else {
-            false
-        }
+        let changed = self.hovered_id.take().is_some() || self.hovered_window.take().is_some();
+        changed
     }
 
     fn click(&mut self, x: f32, y: f32) -> Option<WidgetAction> {
+        if let Some(w) = self.hit_windows.iter().find(|w| point_in(w.rect, x, y)) {
+            return Some(WidgetAction::FocusWindow {
+                id: w.window_id.clone(),
+            });
+        }
         self.hit_pills
             .iter()
             .find(|p| point_in(p.rect, x, y))
@@ -298,6 +331,7 @@ fn point_in(r: Rect, x: f32, y: f32) -> bool {
     x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_workspaces(
     cfg: &OsdConfig,
     state: &RuntimeState,
@@ -311,10 +345,14 @@ fn draw_workspaces(
     divider_width: f32,
     divider_alpha: f32,
     divider_color: Option<Rgba>,
+    divider_offset: f32,
     hit_pills: &mut Vec<HitPill>,
+    hit_windows: &mut Vec<HitWindow>,
     hovered_id: Option<i64>,
+    hovered_window: Option<&str>,
 ) {
     hit_pills.clear();
+    hit_windows.clear();
     let pill_pad_x = cfg.px(cfg.pill_padding_x);
     let pill_pad_y = cfg.px(cfg.pill_padding_y);
     let pill_gap = cfg.px(cfg.pill_gap);
@@ -324,6 +362,7 @@ fn draw_workspaces(
     let icon_l = cfg.icon_px() * icon_scale;
     let num_gap = cfg.px(number_gap);
     let divider_w = if show_divider { cfg.px(divider_width) } else { 0.0 };
+    let divider_dy = cfg.px(divider_offset);
     let pill_r = cfg.px(cfg.pill_radius);
     let border_w = cfg.px(cfg.border_width);
 
@@ -366,13 +405,11 @@ fn draw_workspaces(
         return;
     }
 
-    // Fill the height provided by the OSD layout so workspace pills match the
-    // media capsule height when both are present. The number sits near the top;
-    // the larger icon row gets the remaining vertical space.
     let pill_h = rect.h.max(layout.height);
     let number_top = rect.y + pill_pad_y;
     let icons_bottom = rect.y + pill_h - pill_pad_y;
     let icon_px = (icon_l * RENDER_SCALE as f32).round().max(1.0) as u32;
+    let highlight_pad = cfg.px(2.5).max(1.0);
     let mut x = rect.x;
 
     for (pill, m) in layout.pills.iter().zip(layout.metrics.iter()) {
@@ -425,7 +462,7 @@ fn draw_workspaces(
 
         // Thin divider between the number and the icon row.
         let row_area_top = if show_divider {
-            let divider_y = number_top + m.name_h + num_gap * 0.5;
+            let divider_y = number_top + m.name_h + num_gap * 0.5 + divider_dy;
             let line_color = divider_color.unwrap_or(Rgba {
                 a: divider_alpha * text_color.a,
                 ..text_color
@@ -439,34 +476,81 @@ fn draw_workspaces(
                     line_color,
                 );
             }
-            divider_y + divider_w + num_gap * 0.5
+            divider_y.max(number_top + m.name_h) + divider_w + num_gap * 0.5
         } else {
             number_top + m.name_h + num_gap
         };
 
-        // Icons row below the divider, centered in the remaining vertical area.
+        // Windows row below the divider, centered in the remaining area.
         let mut cx = x + (pw - m.row_w) / 2.0;
         let row_area_h = (icons_bottom - row_area_top).max(m.row_h);
         let row_y = row_area_top + (row_area_h - m.row_h) / 2.0;
-        for (k, group) in pill.groups.iter().enumerate() {
+        for (k, win) in pill.windows.iter().enumerate() {
             if k > 0 {
                 cx += item_gap;
             }
+            let is_hovered = hovered_window == Some(win.id.as_str());
             let draw_x = (cx * RENDER_SCALE as f32).round() as i32;
             let draw_y = (row_y * RENDER_SCALE as f32).round() as i32;
-            let opacity = if group.all_minimized {
+            let opacity = if win.minimized {
                 cfg.minimized_opacity
             } else {
                 1.0
             };
             let mut drew = false;
-            if let Some(pix) = icons.get_scaled(&group.app_id, icon_px) {
+            if !win.id.is_empty() {
+                hit_windows.push(HitWindow {
+                    rect: Rect::new(
+                        cx - highlight_pad,
+                        row_y - highlight_pad,
+                        icon_l + 2.0 * highlight_pad,
+                        icon_l + 2.0 * highlight_pad,
+                    ),
+                    window_id: win.id.clone(),
+                });
+            }
+            if win.focused || is_hovered {
+                let fill = if win.focused {
+                    Rgba {
+                        a: if pill.active { 0.17 } else { 0.20 },
+                        ..text_color
+                    }
+                } else {
+                    Rgba {
+                        a: 0.10,
+                        ..text_color
+                    }
+                };
+                canvas.fill_round_rect(
+                    cx - highlight_pad,
+                    row_y - highlight_pad,
+                    icon_l + 2.0 * highlight_pad,
+                    icon_l + 2.0 * highlight_pad,
+                    cfg.px(8.0),
+                    fill,
+                );
+                if win.focused {
+                    canvas.stroke_round_rect(
+                        cx - highlight_pad,
+                        row_y - highlight_pad,
+                        icon_l + 2.0 * highlight_pad,
+                        icon_l + 2.0 * highlight_pad,
+                        cfg.px(8.0),
+                        Rgba {
+                            a: 0.85 * text_color.a,
+                            ..text_color
+                        },
+                        cfg.px(1.2).max(1.0),
+                    );
+                }
+            }
+            if let Some(pix) = icons.get_scaled(&win.app_id, icon_px) {
                 canvas.draw_pixmap_px(draw_x, draw_y, pix, opacity);
                 drew = true;
             }
             if !drew {
                 let fc = Rgba {
-                    a: if group.all_minimized { 0.12 } else { 0.22 },
+                    a: if win.minimized { 0.12 } else { 0.22 },
                     ..cfg.colors.text
                 };
                 canvas.fill_round_rect(cx, row_y, icon_l, icon_l, cfg.px(5.0), fc);
@@ -474,7 +558,7 @@ fn draw_workspaces(
             cx += icon_l;
         }
         if pill.overflow > 0 {
-            if !pill.groups.is_empty() {
+            if !pill.windows.is_empty() {
                 cx += item_gap;
             }
             let ns = format!("+{}", pill.overflow);

@@ -8,6 +8,8 @@ pub const STATE_STALE_MS: i64 = 3000;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowInfo {
     #[serde(default)]
+    pub id: String,
+    #[serde(default)]
     pub app_id: String,
     #[serde(default)]
     pub title: String,
