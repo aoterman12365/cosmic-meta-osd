@@ -181,7 +181,7 @@ Data comes from backend `system.json`; if it is older than 5 seconds or the metr
 | `label_mode` | `name` | Top label content: `index`, `name`, or `both` (collapses to one value when name equals the index) |
 | `label_separator` | `" "` | Separator between index and name in `both` mode |
 | `empty_workspace.enabled` | `true` | Show the clickable empty-window placeholder in empty workspaces; disable to hide it |
-| `empty_workspace.bg_color` / `border_color` / `window_color` | unset | Optional placeholder background/border/window-glyph colors |
+| `empty_workspace.bg_color` / `border_color` | unset | Optional background/border colors for the vertical-capsule empty-window placeholder |
 | `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | Focused window icon highlight background (defaults to the COSMIC theme blue `#A1C0EB`); supports all color formats |
 | `focus_border_color` | `#a1c0eb` | Focused window icon highlight border color |
 | `show_divider` | `true` | Draw a thin horizontal divider between the number and icon row |

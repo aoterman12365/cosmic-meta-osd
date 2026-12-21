@@ -181,7 +181,7 @@ cargo run -- --preview /tmp/osd.png
 | `label_mode` | `name` | 工作区顶部显示内容：`index`（序号）、`name`（名称）、`both`（两者同时；名称与序号相同时只显示一次） |
 | `label_separator` | `" "` | `label_mode=both` 时序号与名称之间的分隔符 |
 | `empty_workspace.enabled` | `true` | 是否在空工作区显示可点击的空窗口占位组件；关闭后空工作区不显示占位 |
-| `empty_workspace.bg_color` / `border_color` / `window_color` | 未设置 | 空窗口占位组件的背景/边框/窗口轮廓颜色覆盖 |
+| `empty_workspace.bg_color` / `border_color` | 未设置 | 空窗口竖向胶囊占位组件的背景/边框颜色覆盖 |
 | `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | 聚焦窗口图标的高亮背景色（默认匹配 COSMIC 主题蓝色 `#A1C0EB`），支持所有颜色格式 |
 | `focus_border_color` | `#a1c0eb` | 聚焦窗口图标的高亮边框色 |
 | `show_divider` | `true` | 在编号与图标之间绘制一条细横线 |

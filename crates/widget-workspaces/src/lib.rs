@@ -575,12 +575,16 @@ fn draw_workspaces(
             let inner_w = (pw - 2.0 * pill_pad_x).max(1.0);
             if empty.enabled() {
                 let is_hovered = hovered_empty == Some(pill.id);
-                let slot_h = (icon_l * 0.72).max(4.0).min(m.row_h);
+                let ring_h = m.row_h + 2.0 * highlight_pad;
+                let capsule_w = inner_w
+                    .min(icon_l * 0.5)
+                    .max(cfg.px(3.0))
+                    .min(inner_w.max(cfg.px(3.0)));
                 let slot = Rect::new(
-                    x + pill_pad_x,
-                    row_y + (m.row_h - slot_h) / 2.0,
-                    inner_w,
-                    slot_h,
+                    x + (pw - capsule_w) / 2.0,
+                    row_y - highlight_pad,
+                    capsule_w,
+                    ring_h,
                 );
                 // The whole slim empty pill is the clickable empty-window target.
                 hit_empty.push(HitEmpty {
