@@ -26,6 +26,12 @@ pub trait Widget {
     fn configure(&mut self, cfg: &Value, osd: &OsdConfig);
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size>;
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect);
+    /// Draw animated parts on top of the cached static OSD layer.
+    fn draw_overlay(&mut self, _env: &mut DrawEnv, _canvas: &mut Canvas, _rect: Rect) {}
+    /// Changes to this revision invalidate the cached static layer.
+    fn base_revision(&mut self) -> u64 {
+        0
+    }
     fn is_separator(&self) -> bool {
         false
     }

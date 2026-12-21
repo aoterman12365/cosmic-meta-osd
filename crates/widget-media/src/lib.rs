@@ -185,6 +185,25 @@ impl CoverCache {
     }
 }
 
+#[derive(Clone, Copy)]
+struct OverlayGeom {
+    clock: Option<(f32, f32, f32)>,
+    progress: Option<(f32, f32, f32, f32)>,
+    vis: Option<VisGeom>,
+}
+
+#[derive(Clone, Copy)]
+struct VisGeom {
+    x: f32,
+    top: f32,
+    h: f32,
+    bars: usize,
+    gap: f32,
+    bar_w: f32,
+    color: Rgba,
+    show_bars: bool,
+}
+
 pub struct MediaWidget {
     cfg: MediaConfig,
     _monitor: Option<MediaMonitor>,
@@ -195,6 +214,8 @@ pub struct MediaWidget {
     last_cava_frame: u64,
     last_cava_spawn: Option<Instant>,
     cava_error_logged: bool,
+    last_ui_step: i64,
+    overlay: Option<OverlayGeom>,
     cover: CoverCache,
 }
 
@@ -212,6 +233,8 @@ impl MediaWidget {
             last_cava_frame: 0,
             last_cava_spawn: None,
             cava_error_logged: false,
+            last_ui_step: i64::MIN,
+            overlay: None,
             cover: CoverCache::default(),
         }
     }
@@ -528,6 +551,7 @@ impl Widget for MediaWidget {
             return;
         }
         self.cover.sync_url(if has_media { &info.art_url } else { "" });
+        self.overlay = None;
         let compact = self.is_compact_clock(has_media);
         let cfg = env.cfg;
         let pad_x = cfg.px(self.cfg.padding_x);
@@ -588,11 +612,17 @@ impl Widget for MediaWidget {
             ring_color,
             cfg.px(1.0),
         );
+        let mut overlay = OverlayGeom {
+            clock: None,
+            progress: None,
+            vis: None,
+        };
         if self.cfg.show_clock {
-            draw_clock_overlay(canvas, cfg, &self.cfg, clock_cx, clock_cy, clock_d);
+            overlay.clock = Some((clock_cx, clock_cy, clock_d));
         }
 
         if compact {
+            self.overlay = Some(overlay);
             return;
         }
 
@@ -696,17 +726,7 @@ impl Widget for MediaWidget {
                 ..cfg.colors.text
             };
             canvas.fill_round_rect(text_x, y, text_w, progress_h, progress_h / 2.0, bar_bg);
-            let ratio = if info.length_us > 0 {
-                let pos = info.current_position_us(Instant::now());
-                (pos as f32 / info.length_us as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            if ratio > 0.0 {
-                let fill_color = self.cfg.progress_color.unwrap_or(cfg.colors.pill_active);
-                let fw = (text_w * ratio).max(progress_h.min(text_w));
-                canvas.fill_round_rect(text_x, y, fw, progress_h, progress_h / 2.0, fill_color);
-            }
+            overlay.progress = Some((text_x, y, text_w, progress_h));
         }
         if has_media && self.cfg.show_status {
             let (ry, rh) = first_text_row.unwrap_or((text_top, status_size * 1.2));
@@ -756,7 +776,7 @@ impl Widget for MediaWidget {
             }
         }
 
-        // Cava visualizer column.
+        // Cava visualizer column geometry; bars are drawn in draw_overlay.
         if self.visualizer_reserved(has_media) {
             let v = &self.cfg.visualizer;
             let vis_w = cfg.px(v.width);
@@ -768,21 +788,62 @@ impl Widget for MediaWidget {
             let bar_w = ((vis_w - bar_gap * (bars.saturating_sub(1)) as f32) / bars as f32).max(1.0);
             let color = v.color.unwrap_or(cfg.colors.pill_active);
             let show_bars = info.is_playing() || v.show_when_paused;
-            if show_bars {
-                let vals: Vec<f32> = self
-                    .cava
-                    .as_ref()
-                    .map(|c| c.latest().to_vec())
-                    .unwrap_or_default();
-                for i in 0..bars {
-                    let val = vals.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-                    let bh = (vis_h * 0.08).max(vis_h * val);
-                    let bx = vis_x + i as f32 * (bar_w + bar_gap);
-                    let by = vis_top + (vis_h - bh);
-                    canvas.fill_round_rect(bx, by, bar_w, bh, bar_w / 2.0, color);
-                }
+            overlay.vis = Some(VisGeom {
+                x: vis_x,
+                top: vis_top,
+                h: vis_h,
+                bars,
+                gap: bar_gap,
+                bar_w,
+                color,
+                show_bars,
+            });
+        }
+        self.overlay = Some(overlay);
+    }
+
+    fn draw_overlay(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, _rect: Rect) {
+        let Some(overlay) = self.overlay else {
+            return;
+        };
+        if let Some((cx, cy, d)) = overlay.clock {
+            draw_clock_overlay(canvas, env.cfg, &self.cfg, cx, cy, d);
+        }
+        let (info, _) = self.shared.snapshot();
+        if let Some((px, py, pw, ph)) = overlay.progress {
+            let ratio = if info.length_us > 0 {
+                let pos = info.current_position_us(Instant::now());
+                (pos as f32 / info.length_us as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            if ratio > 0.0 {
+                let fill_color = self.cfg.progress_color.unwrap_or(env.cfg.colors.pill_active);
+                let fw = (pw * ratio).max(ph.min(pw));
+                canvas.fill_round_rect(px, py, fw, ph, ph / 2.0, fill_color);
             }
         }
+        if let Some(vis) = overlay.vis {
+            if !vis.show_bars {
+                return;
+            }
+            let vals: Vec<f32> = self
+                .cava
+                .as_ref()
+                .map(|c| c.latest().to_vec())
+                .unwrap_or_default();
+            for i in 0..vis.bars {
+                let val = vals.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                let bh = (vis.h * 0.08).max(vis.h * val);
+                let bx = vis.x + i as f32 * (vis.bar_w + vis.gap);
+                let by = vis.top + (vis.h - bh);
+                canvas.fill_round_rect(bx, by, vis.bar_w, bh, vis.bar_w / 2.0, vis.color);
+            }
+        }
+    }
+
+    fn base_revision(&mut self) -> u64 {
+        self.shared.snapshot().1
     }
 
     fn set_visible(&mut self, visible: bool) {
@@ -809,7 +870,7 @@ impl Widget for MediaWidget {
             changed = true;
         }
         if let Some(proc) = &mut self.cava {
-            let frame_changed = proc.poll();
+            let _ = proc.poll();
             if proc.frame_seq() != self.last_cava_frame {
                 self.last_cava_frame = proc.frame_seq();
                 changed = true;
@@ -818,10 +879,22 @@ impl Widget for MediaWidget {
                 self.cava = None;
                 changed = true;
             }
-            let _ = frame_changed;
         }
-        if self.visible && (self.cfg.show_clock || self.cfg.show_progress || self.cava.is_some()) {
-            changed = true;
+        if self.visible && (self.cfg.show_clock || self.cfg.show_progress) {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64;
+            let step_ms = if self.cfg.show_clock && self.cfg.clock_second_hand && self.cfg.clock_hands {
+                250
+            } else {
+                1000
+            };
+            let step = now / step_ms;
+            if step != self.last_ui_step {
+                self.last_ui_step = step;
+                changed = true;
+            }
         }
         changed
     }

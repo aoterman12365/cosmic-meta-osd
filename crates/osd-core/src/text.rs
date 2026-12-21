@@ -4,15 +4,44 @@ use cosmic_text::{
     Attrs, Buffer, Color, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping,
     SwashCache, Weight,
 };
+use std::collections::HashMap;
+use tiny_skia::Pixmap;
 
 pub const WEIGHT_NORMAL: u16 = 400;
 pub const WEIGHT_MEDIUM: u16 = 500;
 pub const WEIGHT_SEMIBOLD: u16 = 600;
 pub const WEIGHT_BOLD: u16 = 700;
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct MeasureKey {
+    text: String,
+    size_c: u32,
+    weight: u16,
+    family: String,
+    max_width_c: Option<u32>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct DrawKey {
+    text: String,
+    size_c: u32,
+    weight: u16,
+    family: String,
+    max_width_c: Option<u32>,
+    color: [u8; 4],
+}
+
+struct DrawCacheEntry {
+    pixmap: Option<Pixmap>,
+    off_x: i32,
+    off_y: i32,
+}
+
 pub struct TextEngine {
     font_system: FontSystem,
     cache: SwashCache,
+    measure_cache: HashMap<MeasureKey, (f32, f32)>,
+    draw_cache: HashMap<DrawKey, DrawCacheEntry>,
     pub scale: f32,
 }
 
@@ -50,6 +79,8 @@ impl TextEngine {
         Self {
             font_system,
             cache: SwashCache::new(),
+            measure_cache: HashMap::new(),
+            draw_cache: HashMap::new(),
             scale: RENDER_SCALE as f32,
         }
     }
@@ -73,6 +104,16 @@ impl TextEngine {
         family: &str,
         max_width: Option<f32>,
     ) -> (f32, f32) {
+        let key = MeasureKey {
+            text: text.to_string(),
+            size_c: (size * 100.0).round().max(0.0) as u32,
+            weight,
+            family: family.to_string(),
+            max_width_c: max_width.map(|w| (w * 100.0).round().max(0.0) as u32),
+        };
+        if let Some(v) = self.measure_cache.get(&key) {
+            return *v;
+        }
         let px_size = (size * self.scale).max(1.0);
         let line_height = (px_size * 1.30).max(1.0);
         let metrics = Metrics::new(px_size, line_height);
@@ -100,7 +141,12 @@ impl TextEngine {
         if total_h <= 0.0 {
             total_h = line_height;
         }
-        (max_w / self.scale, total_h / self.scale)
+        let result = (max_w / self.scale, total_h / self.scale);
+        if self.measure_cache.len() > 512 {
+            self.measure_cache.clear();
+        }
+        self.measure_cache.insert(key, result);
+        result
     }
 
     pub fn draw(
@@ -118,6 +164,50 @@ impl TextEngine {
         if text.is_empty() || color.a <= 0.0 {
             return;
         }
+        let color_u8 = [
+            (color.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (color.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (color.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (color.a.clamp(0.0, 1.0) * 255.0).round() as u8,
+        ];
+        let key = DrawKey {
+            text: text.to_string(),
+            size_c: (size * 100.0).round().max(0.0) as u32,
+            weight,
+            family: family.to_string(),
+            max_width_c: max_width.map(|w| (w * 100.0).round().max(0.0) as u32),
+            color: color_u8,
+        };
+        if !self.draw_cache.contains_key(&key) {
+            let entry = self.render_text_pixmap(text, size, weight, family, color_u8, max_width);
+            if self.draw_cache.len() > 512 {
+                self.draw_cache.clear();
+            }
+            self.draw_cache.insert(key.clone(), entry);
+        }
+        let dest_x = (x * self.scale).round() as i32;
+        let dest_y = (y * self.scale).round() as i32;
+        if let Some(entry) = self.draw_cache.get(&key) {
+            if let Some(pix) = &entry.pixmap {
+                canvas.draw_pixmap_px(
+                    dest_x + entry.off_x,
+                    dest_y + entry.off_y,
+                    pix,
+                    1.0,
+                );
+            }
+        }
+    }
+
+    fn render_text_pixmap(
+        &mut self,
+        text: &str,
+        size: f32,
+        weight: u16,
+        family: &str,
+        color: [u8; 4],
+        max_width: Option<f32>,
+    ) -> DrawCacheEntry {
         let px_size = (size * self.scale).max(1.0);
         let line_height = (px_size * 1.30).max(1.0);
         let metrics = Metrics::new(px_size, line_height);
@@ -132,26 +222,73 @@ impl TextEngine {
             buffer.set_size(None, None);
         }
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
-
-        let base = Color::rgba(
-            (color.r.clamp(0.0, 1.0) * 255.0).round() as u8,
-            (color.g.clamp(0.0, 1.0) * 255.0).round() as u8,
-            (color.b.clamp(0.0, 1.0) * 255.0).round() as u8,
-            (color.a.clamp(0.0, 1.0) * 255.0).round() as u8,
-        );
-        let dest_x = (x * self.scale).round() as i32;
-        let dest_y = (y * self.scale).round() as i32;
+        let base = Color::rgba(color[0], color[1], color[2], color[3]);
         let mut glyphs: Vec<(i32, i32, u8, u8, u8, u8)> = Vec::new();
         let cache = &mut self.cache;
         let font_system = &mut self.font_system;
         buffer.draw(font_system, cache, base, |gx, gy, _gw, _gh, c| {
             let (r, g, b, a) = c.as_rgba_tuple();
             if a > 0 {
-                glyphs.push((dest_x + gx, dest_y + gy, r, g, b, a));
+                glyphs.push((gx, gy, r, g, b, a));
             }
         });
-        for (gx, gy, r, g, b, a) in glyphs {
-            canvas.blend_pixel_premult(gx, gy, r, g, b, a);
+        if glyphs.is_empty() {
+            return DrawCacheEntry {
+                pixmap: None,
+                off_x: 0,
+                off_y: 0,
+            };
+        }
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
+        for (gx, gy, _, _, _, _) in &glyphs {
+            min_x = min_x.min(*gx);
+            min_y = min_y.min(*gy);
+            max_x = max_x.max(*gx);
+            max_y = max_y.max(*gy);
+        }
+        let w = (max_x - min_x + 1) as u32;
+        let h = (max_y - min_y + 1) as u32;
+        let Some(mut pixmap) = Pixmap::new(w, h) else {
+            return DrawCacheEntry {
+                pixmap: None,
+                off_x: 0,
+                off_y: 0,
+            };
+        };
+        {
+            let pw = pixmap.width() as i32;
+            let ph = pixmap.height() as i32;
+            let data = pixmap.data_mut();
+            for (gx, gy, r, g, b, a) in glyphs {
+                let lx = gx - min_x;
+                let ly = gy - min_y;
+                if lx < 0 || ly < 0 || lx >= pw || ly >= ph {
+                    continue;
+                }
+                let sa = a as f32 / 255.0;
+                let inv = 1.0 - sa;
+                let idx = ((ly as u32 * pw as u32 + lx as u32) * 4) as usize;
+                let sr = r as f32 * sa;
+                let sg = g as f32 * sa;
+                let sb = b as f32 * sa;
+                let dr = data[idx] as f32;
+                let dg = data[idx + 1] as f32;
+                let db = data[idx + 2] as f32;
+                let da = data[idx + 3] as f32;
+                let oa = sa + (da / 255.0) * inv;
+                data[idx] = (sr + dr * inv).round().clamp(0.0, 255.0) as u8;
+                data[idx + 1] = (sg + dg * inv).round().clamp(0.0, 255.0) as u8;
+                data[idx + 2] = (sb + db * inv).round().clamp(0.0, 255.0) as u8;
+                data[idx + 3] = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        DrawCacheEntry {
+            pixmap: Some(pixmap),
+            off_x: min_x,
+            off_y: min_y,
         }
     }
 

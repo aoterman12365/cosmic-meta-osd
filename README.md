@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md) | English
 
-A lightweight Rust Wayland frontend that shows workspace pills, scratchpad apps and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
+A lightweight Rust Wayland frontend that shows workspace pills and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
 
 It only reads the runtime files published by the backend [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia` and `cosmic-text`. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
 
@@ -13,7 +13,7 @@ cosmic-meta-osd-daemon (backend)
   ├── built-in Rust providers (COSMIC / niri / sway / scroll / Hyprland / mango)
   ├── evdev Meta monitoring, desktop-entry/icon resolution and PNG icon cache
   └── atomic writes:
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces + scratchpad + meta_held
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces (including scratchpad) + meta_held
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
 
@@ -21,13 +21,12 @@ cosmic-meta-osd (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text, widget trait/registry
   ├── crates/widget-workspaces    workspace pills and app icons
   ├── crates/widget-separator     vertical separator
-  ├── crates/widget-scratchpad    scratchpad app display (icons + titles)
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
   └── crates/cosmic-meta-osd      binary: Wayland layer-shell, inotify, main loop
 ```
 
 - Media metadata is queried directly from MPRIS D-Bus (`org.mpris.MediaPlayer2.Player`) by the frontend; it is never copied into the backend `state.json`.
-- The frontend does not scan `.desktop` files or open input devices; workspaces, icons and scratchpad state come from the backend files.
+- The frontend does not scan `.desktop` files or open input devices; workspace and icon state (including the scratchpad workspace) come from the backend files. Scratchpad windows are emitted by the backend as a regular workspace entry with a distinct name, so the frontend renders them with the exact same workspace pill code.
 - Widgets are Rust workspace crates registered through a `Widget` trait + `WidgetRegistry`; the `layout` array controls their order.
 - cava is started only when the OSD is visible, media is playing and visualizer is enabled; it is stopped immediately on hide or pause.
 
@@ -35,7 +34,7 @@ cosmic-meta-osd (this repository, Rust workspace)
 
 - `wlr-layer-shell` positioning (top/bottom, center/left/right and corners) with 2x buffer rendering
 - Workspace pills with deduplicated app icons, active highlighting, urgent border, minimized dimming and `+N` overflow
-- Scratchpad pill fed by backend `state.json.scratchpad`: app icons + titles, configurable label/count; hidden (and adjacent separators collapsed) when empty
+- Scratchpad: the backend exposes scratchpad windows as a normal workspace entry with a different name (default `scratch`, configurable in backend `backend.json`); the same workspace pill code renders them, with no separate frontend widget
 - Media capsule on the right side of the OSD:
   - Circular album cover merged with a clock face: tick marks and hour/minute/second hands over the cover; falls back to a plain circular clock when no cover or no media
   - Title, artists, album, progress bar and play/pause/stop status icon
@@ -43,7 +42,7 @@ cosmic-meta-osd (this repository, Rust workspace)
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
-- `layout` + `widgets.<name>` config; built-in widgets: `workspaces`, `separator`, `scratchpad`, `media`
+- `layout` + `widgets.<name>` config; built-in widgets: `workspaces`, `separator`, `media`
 - `config.json` hot reloads within about a second; inotify hot reloads `state.json` / `icons.json`
 - OSD automatically hides if backend `updated_ms` is older than 3 seconds
 - Old `config.json` fields keep working; a default layout is used when `layout` is omitted
@@ -97,7 +96,7 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `number_font_size` | `15` | Workspace number/placeholder font size (logical px) |
 | `more_font_size` | `11` | `+N` font size |
 | `padding_x` / `padding_y` | `10` / `8` | Outer OSD padding |
-| `pill_padding_x` / `pill_padding_y` | `10` / `5` | Workspace/scratchpad pill padding |
+| `pill_padding_x` / `pill_padding_y` | `10` / `5` | Workspace pill padding |
 | `pill_gap` / `item_gap` | `6` / `5` | Widget gap / inner item gap |
 | `osd_radius` / `pill_radius` | `18` / `13` | Outer / pill corner radius |
 | `border_width` | `1` | Border width |
@@ -107,12 +106,12 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 ### Widget layout
 
 ```json
-"layout": ["workspaces", "separator", "scratchpad", "separator", "media"]
+"layout": ["workspaces", "separator", "media"]
 ```
 
 - Each entry instantiates one widget in order. `name:instance` entries are supported (e.g. `"separator:2"`); config is read from `widgets["separator:2"]` with fallback to `widgets.separator`.
-- `separator` is special: if there is no visible non-separator widget before or after it (for example `scratchpad` hidden when empty, or `media` hidden in `hide` mode), it collapses automatically so no orphan line remains.
-- Default layout: `["workspaces", "separator", "scratchpad", "separator", "media"]`.
+- `separator` is special: if there is no visible non-separator widget before or after it (for example `media` hidden in `hide` mode), it collapses automatically so no orphan line remains.
+- Default layout: `["workspaces", "separator", "media"]`.
 
 ### `widgets.separator`
 
@@ -123,18 +122,6 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `height_fraction` | `0.56` | Line height as a fraction of content height |
 | `alpha` | `0.55` | Opacity multiplier |
 | `color` | unset | Optional color override; defaults to `colors.border` lifted to a visible alpha |
-
-### `widgets.scratchpad`
-
-The backend provides scratchpad windows in `state.json.scratchpad` (same fields as workspace windows: `app_id`, `title`, `minimized`, ...). The frontend deduplicates by `app_id` and shows icon + title; the widget hides when the list is empty.
-
-| Field | Default | Description |
-| --- | --- | --- |
-| `label` | `Scratch` | Label text on the scratchpad pill; empty string hides the label |
-| `show_titles` | `true` | Show ellipsized window titles after icons |
-| `max_items` | `3` | Max apps shown (1–16), overflow shows `+N` |
-| `title_max_width` | `100` | Max logical width per title |
-| `label_font_size` / `title_font_size` | `11` / `12` | Label/title font sizes |
 
 ### `widgets.media`
 
@@ -175,7 +162,7 @@ cava's generated config lives at `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.co
 
 Files read by the frontend:
 
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]`, `scratchpad[]`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]` (scratchpad windows appear as a regular workspace entry added by the backend)
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
 

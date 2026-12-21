@@ -31,21 +31,17 @@
     "text": "rgba(255, 255, 255, 0.92)",
     "text_active": "#12141a"
   },
-  "layout": ["workspaces", "separator", "scratchpad", "separator", "media"],
+  "layout": [
+    "workspaces",
+    "separator",
+    "media"
+  ],
   "widgets": {
     "separator": {
       "spacing": 9,
       "line_width": 1,
       "height_fraction": 0.56,
       "alpha": 0.55
-    },
-    "scratchpad": {
-      "label": "Scratch",
-      "show_titles": true,
-      "max_items": 3,
-      "title_max_width": 100,
-      "label_font_size": 11,
-      "title_font_size": 12
     },
     "media": {
       "width": 270,

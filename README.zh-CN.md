@@ -2,7 +2,7 @@
 
 中文 | [English](README.md)
 
-一个用 Rust 编写的轻量级「按住 Meta 显示工作区 / 暂存区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
+一个用 Rust 编写的轻量级「按住 Meta 显示工作区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
 
 它只读取后端 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) 发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia` 和 `cosmic-text` 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
 
@@ -13,7 +13,7 @@ cosmic-meta-osd-daemon（后端）
   ├── 内置 Rust providers（COSMIC / niri / sway / scroll / Hyprland / mango）
   ├── evdev Meta 监听、desktop/icon 解析与 PNG 图标缓存
   └── 原子写入：
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区 + scratchpad + meta_held
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区（含暂存区）+ meta_held
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
 
@@ -21,13 +21,12 @@ cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字、widget trait/registry、Wayland 辅助
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
-  ├── crates/widget-scratchpad    暂存区应用展示（图标 + 标题）
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
   └── crates/cosmic-meta-osd      可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
 - 媒体元数据由前端通过 MPRIS D-Bus（`org.mpris.MediaPlayer2.Player`）直接读取，不会写进后端 `state.json`。
-- 前端不扫描 `.desktop`，也不读取输入设备；工作区、图标和暂存区信息都来自后端运行时文件。
+- 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
 
@@ -35,7 +34,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
 
 - 通过 `wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
 - 工作区 pill：编号 + 去重应用图标，活动高亮、urgent 边框、最小化变暗、`+N` 溢出显示
-- 暂存区 pill：显示后端 `state.json` 的 `scratchpad` 应用（图标 + 标题，可配置标签和数量）；为空时自动隐藏并折叠相邻分隔线
+- 暂存区：后端把暂存窗口作为一个普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill 渲染，不维护单独代码
 - 媒体胶囊（位于 OSD 右侧）：
   - 圆形专辑封面与时钟合并：封面作为表盘，叠加刻度、时针/分针/秒针；无封面或无媒体时回退为圆形时钟
   - 歌曲标题、歌手、专辑、播放进度条、播放/暂停/停止状态图标
@@ -43,7 +42,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- `layout` + `widgets.<name>` 配置；支持 `separator`、`workspaces`、`scratchpad`、`media`
+- `layout` + `widgets.<name>` 配置；支持 `separator`、`workspaces`、`media`
 - 约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json`
 - 后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
@@ -97,7 +96,7 @@ cargo run -- --preview /tmp/osd.png
 | `number_font_size` | `15` | 工作区编号/占位字体大小（逻辑像素） |
 | `more_font_size` | `11` | `+N` 字体大小 |
 | `padding_x` / `padding_y` | `10` / `8` | OSD 外层 padding |
-| `pill_padding_x` / `pill_padding_y` | `10` / `5` | 工作区/暂存区 pill padding |
+| `pill_padding_x` / `pill_padding_y` | `10` / `5` | 工作区 pill padding |
 | `pill_gap` / `item_gap` | `6` / `5` | widget 间距 / 内部元素间距 |
 | `osd_radius` / `pill_radius` | `18` / `13` | 外层 / pill 圆角 |
 | `border_width` | `1` | 边框宽度 |
@@ -107,12 +106,12 @@ cargo run -- --preview /tmp/osd.png
 ### 插件布局
 
 ```json
-"layout": ["workspaces", "separator", "scratchpad", "separator", "media"]
+"layout": ["workspaces", "separator", "media"]
 ```
 
 - 每个数组元素按顺序实例化一个 widget；支持 `name:实例名` 形式（例如 `"separator:2"`），其配置可写在 `widgets["separator:2"]` 或回退到 `widgets.separator`。
-- `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `scratchpad` 为空被隐藏，或 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
-- 默认布局为 `["workspaces", "separator", "scratchpad", "separator", "media"]`。
+- `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
+- 默认布局为 `["workspaces", "separator", "media"]`。
 
 ### `widgets.separator`
 
@@ -123,18 +122,6 @@ cargo run -- --preview /tmp/osd.png
 | `height_fraction` | `0.56` | 竖线高度占内容高度的比例 |
 | `alpha` | `0.55` | 线条透明度系数 |
 | `color` | 未设置 | 可选颜色覆盖；默认使用 `colors.border` 并提升到可见透明度 |
-
-### `widgets.scratchpad`
-
-后端在 `state.json.scratchpad` 中提供暂存区窗口列表（字段同工作区窗口：`app_id` / `title` / `minimized` / ...）。前端按 `app_id` 去重显示图标和标题；列表为空时该 widget 隐藏。
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `label` | `Scratch` | 暂存区 pill 的标签文字；设为空字符串则不显示标签 |
-| `show_titles` | `true` | 是否在图标后显示窗口标题（自动省略） |
-| `max_items` | `3` | 最多显示的应用数（1–16），超出显示 `+N` |
-| `title_max_width` | `100` | 单个标题最大逻辑宽度 |
-| `label_font_size` / `title_font_size` | `11` / `12` | 标签/标题字体大小 |
 
 ### `widgets.media`
 
@@ -175,7 +162,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 
 前端读取后端写入的：
 
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`、`scratchpad[]`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
 

@@ -42,7 +42,6 @@ pub struct RuntimeState {
     pub meta_held: bool,
     pub updated_ms: i64,
     pub workspaces: Vec<WorkspaceInfo>,
-    pub scratchpad: Vec<WindowInfo>,
 }
 
 #[derive(Deserialize, Default)]
@@ -53,8 +52,6 @@ struct StateFile {
     updated_ms: i64,
     #[serde(default)]
     workspaces: Vec<WorkspaceInfo>,
-    #[serde(default)]
-    scratchpad: Vec<WindowInfo>,
 }
 
 pub fn parse_state(text: &str) -> Option<RuntimeState> {
@@ -67,7 +64,6 @@ pub fn parse_state(text: &str) -> Option<RuntimeState> {
         meta_held: f.meta_held,
         updated_ms: f.updated_ms,
         workspaces: f.workspaces,
-        scratchpad: f.scratchpad,
     })
 }
 

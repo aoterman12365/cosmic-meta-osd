@@ -261,7 +261,6 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-wlr",
  "widget-media",
- "widget-scratchpad",
  "widget-separator",
  "widget-workspaces",
 ]
@@ -1364,15 +1363,6 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "zbus",
-]
-
-[[package]]
-name = "widget-scratchpad"
-version = "0.4.0"
-dependencies = [
- "osd-core",
- "serde_json",
- "tiny-skia",
 ]
 
 [[package]]

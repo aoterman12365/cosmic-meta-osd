@@ -4,7 +4,6 @@ members = [
   "crates/osd-core",
   "crates/widget-workspaces",
   "crates/widget-separator",
-  "crates/widget-scratchpad",
   "crates/widget-media",
   "crates/cosmic-meta-osd",
 ]
@@ -29,7 +28,6 @@ zbus = { version = "5.11", default-features = false, features = ["async-io", "bl
 osd-core = { path = "crates/osd-core" }
 widget-workspaces = { path = "crates/widget-workspaces" }
 widget-separator = { path = "crates/widget-separator" }
-widget-scratchpad = { path = "crates/widget-scratchpad" }
 widget-media = { path = "crates/widget-media" }
 
 [profile.release]

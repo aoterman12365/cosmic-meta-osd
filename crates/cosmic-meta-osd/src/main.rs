@@ -9,6 +9,7 @@ use std::fs;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use tiny_skia::{IntSize, Pixmap};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface,
@@ -119,7 +120,8 @@ fn run_preview(paths: &RuntimePaths, out: &str, verbose: bool) -> Result<(), Str
         .ok_or_else(|| "no visible widgets".to_string())?;
     let mut canvas = Canvas::new(layout.total_w, layout.total_h)
         .ok_or_else(|| "cannot allocate canvas".to_string())?;
-    draw_osd(&mut pv.cfg, &pv.state, &mut pv.widgets, &mut pv.icons, &mut pv.text, &mut canvas, &layout, now);
+    draw_osd_base(&mut pv.cfg, &pv.state, &mut pv.widgets, &mut pv.icons, &mut pv.text, &mut canvas, &layout, now);
+    draw_osd_overlay(&mut pv.cfg, &pv.state, &mut pv.widgets, &mut pv.icons, &mut pv.text, &mut canvas, &layout, now);
     let w = canvas.pixmap.width();
     let h = canvas.pixmap.height();
     let raw = canvas.pixmap.take_demultiplied();
@@ -133,7 +135,6 @@ fn build_registry() -> WidgetRegistry {
     let mut reg = WidgetRegistry::new();
     reg.register("workspaces", || Box::new(widget_workspaces::WorkspacesWidget::new()));
     reg.register("separator", || Box::new(widget_separator::SeparatorWidget::new()));
-    reg.register("scratchpad", || Box::new(widget_scratchpad::ScratchpadWidget::new()));
     reg.register("media", || Box::new(widget_media::MediaWidget::new()));
     reg
 }
@@ -235,7 +236,7 @@ fn compute_layout(
     })
 }
 
-fn draw_osd(
+fn draw_osd_base(
     cfg: &mut OsdConfig,
     state: &RuntimeState,
     widgets: &mut [Box<dyn Widget>],
@@ -279,6 +280,30 @@ fn draw_osd(
     for p in &layout.placements {
         if let Some(widget) = widgets.get_mut(p.index) {
             widget.draw(&mut denv, canvas, p.rect);
+        }
+    }
+}
+
+fn draw_osd_overlay(
+    cfg: &mut OsdConfig,
+    state: &RuntimeState,
+    widgets: &mut [Box<dyn Widget>],
+    icons: &mut IconStore,
+    text: &mut TextEngine,
+    canvas: &mut Canvas,
+    layout: &Layout,
+    now_ms: i64,
+) {
+    let mut denv = DrawEnv {
+        cfg,
+        state,
+        icons,
+        text,
+        now_ms,
+    };
+    for p in &layout.placements {
+        if let Some(widget) = widgets.get_mut(p.index) {
+            widget.draw_overlay(&mut denv, canvas, p.rect);
         }
     }
 }
@@ -334,6 +359,11 @@ struct App {
     closed: bool,
     buffers: Vec<ShmBuffer>,
     redraw_pending: bool,
+    base_pixmap: Option<Pixmap>,
+    frame_canvas: Option<Canvas>,
+    argb_buf: Vec<u8>,
+    base_dirty: bool,
+    last_revisions: Vec<u64>,
     // inotify
     inotify_fd: RawFd,
     watch_wd: i32,
@@ -405,11 +435,62 @@ impl App {
     }
 
     fn render_buffer(&mut self, qh: &QueueHandle<Self>, layout: &Layout, now_ms: i64) {
-        let Some(canvas) = Canvas::new(layout.total_w, layout.total_h) else {
-            return;
+        let revisions: Vec<u64> = self
+            .widgets
+            .iter_mut()
+            .map(|w| w.base_revision())
+            .collect();
+        if revisions != self.last_revisions {
+            self.base_dirty = true;
+            self.last_revisions = revisions;
+        }
+        let pw = (layout.total_w * RENDER_SCALE as f32).ceil().max(8.0) as u32;
+        let ph = (layout.total_h * RENDER_SCALE as f32).ceil().max(8.0) as u32;
+        let size_ok = self
+            .base_pixmap
+            .as_ref()
+            .map(|p| p.width() == pw && p.height() == ph)
+            .unwrap_or(false);
+        if self.base_dirty || !size_ok {
+            let Some(mut base) = Canvas::new(layout.total_w, layout.total_h) else {
+                return;
+            };
+            draw_osd_base(
+                &mut self.cfg,
+                &self.state,
+                &mut self.widgets,
+                &mut self.icons,
+                &mut self.text,
+                &mut base,
+                layout,
+                now_ms,
+            );
+            self.base_pixmap = Some(base.pixmap);
+            self.base_dirty = false;
+        }
+        let base = match self.base_pixmap.as_ref() {
+            Some(b) => b,
+            None => return,
         };
-        let mut canvas = canvas;
-        draw_osd(
+        let mut canvas = match self.frame_canvas.take() {
+            Some(mut c) if c.pixmap.width() == pw && c.pixmap.height() == ph => {
+                c.pixmap.data_mut().copy_from_slice(base.data());
+                c
+            }
+            _ => {
+                let Some(base_size) = IntSize::from_wh(pw, ph) else {
+                    return;
+                };
+                let Some(pixmap) = Pixmap::from_vec(base.data().to_vec(), base_size) else {
+                    return;
+                };
+                Canvas {
+                    pixmap,
+                    scale: RENDER_SCALE as f32,
+                }
+            }
+        };
+        draw_osd_overlay(
             &mut self.cfg,
             &self.state,
             &mut self.widgets,
@@ -423,8 +504,9 @@ impl App {
         let ph = canvas.pixmap.height();
         let stride = pw * 4;
         let size = (stride * ph) as usize;
-        let mut pixels = Vec::new();
-        canvas.to_argb8888(&mut pixels);
+        canvas.to_argb8888(&mut self.argb_buf);
+        self.frame_canvas = Some(canvas);
+        let pixels = &self.argb_buf;
         if pixels.len() != size {
             return;
         }
@@ -504,19 +586,26 @@ impl App {
         };
         let changed = !self.state_loaded
             || self.state.meta_held != new_state.meta_held
-            || self.state.workspaces != new_state.workspaces
-            || self.state.scratchpad != new_state.scratchpad;
+            || self.state.workspaces != new_state.workspaces;
         self.state = new_state;
         self.state_loaded = true;
+        if changed {
+            self.base_dirty = true;
+        }
         changed
     }
 
     fn reload_icons_file(&mut self) -> bool {
         let Some(text) = read_file_limited(&self.paths.icons_path, 8 * 1024 * 1024) else {
             self.icons.clear();
+            self.base_dirty = true;
             return true;
         };
-        self.icons.apply_icons_json(&text)
+        let changed = self.icons.apply_icons_json(&text);
+        if changed {
+            self.base_dirty = true;
+        }
+        changed
     }
 
     fn check_config(&mut self, force: bool) -> bool {
@@ -542,6 +631,7 @@ impl App {
             self.cfg.layout, self.cfg.ui_scale
         ));
         self.redraw_pending = true;
+        self.base_dirty = true;
         true
     }
 
@@ -567,6 +657,7 @@ impl App {
                 w.tick(now_ms);
             }
             self.redraw_pending = true;
+            self.base_dirty = true;
         }
         true
     }
@@ -803,6 +894,11 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         closed: false,
         buffers: Vec::new(),
         redraw_pending: true,
+        base_pixmap: None,
+        frame_canvas: None,
+        argb_buf: Vec::new(),
+        base_dirty: true,
+        last_revisions: Vec::new(),
         inotify_fd,
         watch_wd: -1,
     };

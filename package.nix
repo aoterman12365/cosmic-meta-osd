@@ -11,7 +11,7 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ./Cargo.lock;
 
   meta = {
-    description = "Lightweight hold-Meta workspace, scratchpad and media OSD for Wayland layer-shell";
+    description = "Lightweight hold-Meta workspace and media OSD for Wayland layer-shell";
     homepage = "https://github.com/aoterman12365/cosmic-meta-osd";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
