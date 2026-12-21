@@ -79,28 +79,32 @@ impl EmptyWorkspaceComponent {
                 ..text_color
             })
         };
-        let icon_l = rect.w;
-        canvas.fill_round_rect(rect.x, rect.y, icon_l, icon_l, cfg.px(8.0), placeholder_bg);
+        let w = rect.w;
+        let h = rect.h;
+        let outer_r = cfg.px(8.0).min(w / 2.0).min(h / 2.0);
+        canvas.fill_round_rect(rect.x, rect.y, w, h, outer_r, placeholder_bg);
         canvas.stroke_round_rect(
             rect.x,
             rect.y,
-            icon_l,
-            icon_l,
-            cfg.px(8.0),
+            w,
+            h,
+            outer_r,
             placeholder_border,
             cfg.px(1.1).max(1.0),
         );
         // Small empty-window glyph inside the placeholder.
-        let wpad = icon_l * 0.25;
-        let wx = rect.x + wpad;
-        let wy = rect.y + wpad;
-        let ww = (icon_l - 2.0 * wpad).max(4.0);
-        let wh = (icon_l - 2.0 * wpad).max(4.0);
+        let pad_x = (w * 0.18).max(1.0);
+        let pad_y = (h * 0.22).max(1.0);
+        let wx = rect.x + pad_x;
+        let wy = rect.y + pad_y;
+        let ww = (w - 2.0 * pad_x).max(2.0);
+        let wh = (h - 2.0 * pad_y).max(2.0);
         let glyph = self.window_color.unwrap_or(Rgba {
             a: (if hovered { 0.95 } else { 0.55 }) * text_color.a,
             ..text_color
         });
-        canvas.stroke_round_rect(wx, wy, ww, wh, cfg.px(2.2), glyph, cfg.px(1.0));
+        let inner_r = cfg.px(2.2).min(ww / 2.0).min(wh / 2.0);
+        canvas.stroke_round_rect(wx, wy, ww, wh, inner_r, glyph, cfg.px(1.0));
         let bar_y = wy + wh * 0.30;
         canvas.fill_rect(
             wx + cfg.px(1.2),

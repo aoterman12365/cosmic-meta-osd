@@ -198,7 +198,6 @@ fn compute_layout(
     divider_width: f32,
     label_mode: LabelMode,
     label_separator: &str,
-    empty_enabled: bool,
 ) -> Layout {
     let pills = build_pills(state, cfg, label_mode, label_separator);
     let num_px = cfg.px(cfg.number_font_size);
@@ -221,10 +220,6 @@ fn compute_layout(
         );
         let mut row_w = 0.0f32;
         let row_h = icon_l;
-        if pill.windows.is_empty() && pill.overflow == 0 && empty_enabled {
-            // Clickable empty-window placeholder component.
-            row_w = icon_l;
-        }
         if !pill.windows.is_empty() {
             row_w += pill.windows.len() as f32 * icon_l
                 + pill.windows.len().saturating_sub(1) as f32 * item_gap;
@@ -237,7 +232,7 @@ fn compute_layout(
             }
             row_w += ow;
         }
-        let content_w = name_w.max(row_w).max(icon_l);
+        let content_w = name_w.max(row_w);
         let width = (content_w + 2.0 * pad_x).ceil();
         let divider_block = if show_divider {
             number_gap + divider_width
@@ -332,7 +327,6 @@ impl Widget for WorkspacesWidget {
             divider_width,
             self.label_mode,
             &self.label_separator,
-            self.empty_workspace.enabled(),
         );
         if layout.pills.is_empty() {
             let (tw, th) = env
@@ -487,7 +481,6 @@ fn draw_workspaces(
         divider_w,
         label_mode,
         label_separator,
-        empty.enabled(),
     );
     if layout.pills.is_empty() {
         let (tw, th) = text.measure("…", num_px, WEIGHT_BOLD, &cfg.font_family, None);
@@ -579,11 +572,19 @@ fn draw_workspaces(
         let row_area_h = (icons_bottom - row_area_top).max(m.row_h);
         let row_y = row_area_top + (row_area_h - m.row_h) / 2.0;
         if pill.windows.is_empty() && pill.overflow == 0 {
+            let inner_w = (pw - 2.0 * pill_pad_x).max(1.0);
             if empty.enabled() {
                 let is_hovered = hovered_empty == Some(pill.id);
-                let slot = Rect::new(cx, row_y, icon_l, icon_l);
+                let slot_h = (icon_l * 0.72).max(4.0).min(m.row_h);
+                let slot = Rect::new(
+                    x + pill_pad_x,
+                    row_y + (m.row_h - slot_h) / 2.0,
+                    inner_w,
+                    slot_h,
+                );
+                // The whole slim empty pill is the clickable empty-window target.
                 hit_empty.push(HitEmpty {
-                    rect: empty.hit_rect(slot, highlight_pad),
+                    rect: Rect::new(x, rect.y, pw, pill_h),
                     id: pill.id,
                     name: pill.name.clone(),
                 });
@@ -595,7 +596,6 @@ fn draw_workspaces(
                     focus_bg.unwrap_or_else(default_focus_bg),
                     focus_border.unwrap_or_else(default_focus_border),
                 );
-                cx += icon_l;
             }
         }
         for (k, win) in pill.windows.iter().enumerate() {
