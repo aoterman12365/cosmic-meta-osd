@@ -581,15 +581,20 @@ impl App {
             None => {
                 if self.state_loaded {
                     self.state_loaded = false;
+                    let system = self.state.system.clone();
                     self.state = RuntimeState::default();
+                    self.state.system = system;
                     return true;
                 }
                 return false;
             }
         };
-        let Some(new_state) = osd_core::parse_state(&text) else {
+        let Some(mut new_state) = osd_core::parse_state(&text) else {
             return false;
         };
+        // state.json and system.json are separate files; preserve the current
+        // system snapshot when refreshing workspace/meta state.
+        new_state.system = self.state.system.clone();
         let changed = !self.state_loaded
             || self.state.meta_held != new_state.meta_held
             || self.state.workspaces != new_state.workspaces;
