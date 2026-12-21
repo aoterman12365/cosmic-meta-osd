@@ -23,7 +23,6 @@ pub struct DrawEnv<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WidgetAction {
-    ActivateWorkspace { id: i64, name: String },
     FocusWindow { id: String },
 }
 

@@ -176,6 +176,7 @@ Data comes from backend `system.json`; if it is older than 5 seconds or the metr
 | `icon_scale` | `1.6` | Workspace app icon size multiplier relative to root `icon_size` |
 | `number_gap` | `2` | Vertical gap between the workspace number and icon row (logical px) |
 | `divider_offset` | `0` | Vertical divider offset (logical px, negative moves up; current config uses `-6.4` to align with the bottom of the battery row) |
+| `number_offset` | `0` | Extra vertical offset for the workspace number (logical px, negative moves up; current config uses `-3.5`) |
 | `show_divider` | `true` | Draw a thin horizontal divider between the number and icon row |
 | `divider_width` | `0.5` | Divider thickness (logical px) |
 | `divider_alpha` | `0.24` | Divider opacity |
@@ -243,7 +244,7 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` metrics and `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`activate_workspace`, `focus_window`, `refresh`)
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`; the daemon also supports `activate_workspace`)
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 

@@ -6,12 +6,6 @@ use osd_core::text::{TextEngine, WEIGHT_BOLD, WEIGHT_NORMAL};
 use osd_core::{DrawEnv, MeasureEnv, Widget, WidgetAction};
 use serde_json::Value;
 
-struct HitPill {
-    rect: Rect,
-    id: i64,
-    name: String,
-}
-
 struct HitWindow {
     rect: Rect,
     window_id: String,
@@ -25,9 +19,8 @@ pub struct WorkspacesWidget {
     divider_alpha: f32,
     divider_color: Option<Rgba>,
     divider_offset: f32,
-    hit_pills: Vec<HitPill>,
+    number_offset: f32,
     hit_windows: Vec<HitWindow>,
-    hovered_id: Option<i64>,
     hovered_window: Option<String>,
 }
 
@@ -41,9 +34,8 @@ impl WorkspacesWidget {
             divider_alpha: 0.24,
             divider_color: None,
             divider_offset: 0.0,
-            hit_pills: Vec::new(),
+            number_offset: 0.0,
             hit_windows: Vec::new(),
-            hovered_id: None,
             hovered_window: None,
         }
     }
@@ -64,9 +56,7 @@ struct WindowIcon {
 }
 
 struct Pill {
-    id: i64,
     name: String,
-    active: bool,
     urgent: bool,
     windows: Vec<WindowIcon>,
     overflow: usize,
@@ -124,9 +114,7 @@ fn build_pills(state: &RuntimeState, cfg: &OsdConfig) -> Vec<Pill> {
         }
         let overflow = total.saturating_sub(windows.len());
         pills.push(Pill {
-            id: ws.id,
             name,
-            active: ws.active,
             urgent: ws.urgent,
             windows,
             overflow,
@@ -220,6 +208,7 @@ impl Widget for WorkspacesWidget {
         self.divider_width = val_f32(Some(cfg), "divider_width", 0.5).clamp(0.0, 8.0);
         self.divider_alpha = val_f32(Some(cfg), "divider_alpha", 0.24).clamp(0.0, 1.0);
         self.divider_offset = val_f32(Some(cfg), "divider_offset", 0.0).clamp(-64.0, 64.0);
+        self.number_offset = val_f32(Some(cfg), "number_offset", 0.0).clamp(-64.0, 64.0);
         let color = val_str(Some(cfg), "divider_color", "");
         self.divider_color = if color.is_empty() {
             None
@@ -277,9 +266,8 @@ impl Widget for WorkspacesWidget {
             self.divider_alpha,
             self.divider_color,
             self.divider_offset,
-            &mut self.hit_pills,
+            self.number_offset,
             &mut self.hit_windows,
-            self.hovered_id,
             self.hovered_window.as_deref(),
         );
     }
@@ -290,39 +278,23 @@ impl Widget for WorkspacesWidget {
             .iter()
             .find(|w| point_in(w.rect, x, y))
             .map(|w| w.window_id.clone());
-        let pill = if win.is_none() {
-            self.hit_pills
-                .iter()
-                .find(|p| point_in(p.rect, x, y))
-                .map(|p| p.id)
-        } else {
-            None
-        };
-        let changed = win != self.hovered_window || pill != self.hovered_id;
+        let changed = win != self.hovered_window;
         if changed {
             self.hovered_window = win;
-            self.hovered_id = pill;
         }
         changed
     }
 
     fn pointer_leave(&mut self) -> bool {
-        let changed = self.hovered_id.take().is_some() || self.hovered_window.take().is_some();
-        changed
+        self.hovered_window.take().is_some()
     }
 
     fn click(&mut self, x: f32, y: f32) -> Option<WidgetAction> {
-        if let Some(w) = self.hit_windows.iter().find(|w| point_in(w.rect, x, y)) {
-            return Some(WidgetAction::FocusWindow {
-                id: w.window_id.clone(),
-            });
-        }
-        self.hit_pills
+        self.hit_windows
             .iter()
-            .find(|p| point_in(p.rect, x, y))
-            .map(|p| WidgetAction::ActivateWorkspace {
-                id: p.id,
-                name: p.name.clone(),
+            .find(|w| point_in(w.rect, x, y))
+            .map(|w| WidgetAction::FocusWindow {
+                id: w.window_id.clone(),
             })
     }
 }
@@ -346,12 +318,10 @@ fn draw_workspaces(
     divider_alpha: f32,
     divider_color: Option<Rgba>,
     divider_offset: f32,
-    hit_pills: &mut Vec<HitPill>,
+    number_offset: f32,
     hit_windows: &mut Vec<HitWindow>,
-    hovered_id: Option<i64>,
     hovered_window: Option<&str>,
 ) {
-    hit_pills.clear();
     hit_windows.clear();
     let pill_pad_x = cfg.px(cfg.pill_padding_x);
     let pill_pad_y = cfg.px(cfg.pill_padding_y);
@@ -363,6 +333,7 @@ fn draw_workspaces(
     let num_gap = cfg.px(number_gap);
     let divider_w = if show_divider { cfg.px(divider_width) } else { 0.0 };
     let divider_dy = cfg.px(divider_offset);
+    let number_dy = cfg.px(number_offset);
     let pill_r = cfg.px(cfg.pill_radius);
     let border_w = cfg.px(cfg.border_width);
 
@@ -414,37 +385,16 @@ fn draw_workspaces(
 
     for (pill, m) in layout.pills.iter().zip(layout.metrics.iter()) {
         let pw = m.width;
-        let hovered = hovered_id == Some(pill.id);
-        hit_pills.push(HitPill {
-            rect: Rect::new(x, rect.y, pw, pill_h),
-            id: pill.id,
-            name: pill.name.clone(),
-        });
-        let bg = if pill.active {
-            cfg.colors.pill_active
-        } else if hovered {
-            Rgba::new(1.0, 1.0, 1.0, 0.15)
-        } else {
-            cfg.colors.pill
-        };
-        canvas.fill_round_rect(x, rect.y, pw, pill_h, pill_r, bg);
+        canvas.fill_round_rect(x, rect.y, pw, pill_h, pill_r, cfg.colors.pill);
         if border_w > 0.0 {
             let border = if pill.urgent {
                 cfg.colors.urgent
-            } else if pill.active {
-                cfg.colors.pill_active_border
-            } else if hovered {
-                cfg.colors.pill_active_border.with_alpha(0.20)
             } else {
                 cfg.colors.pill_border
             };
             canvas.stroke_round_rect(x, rect.y, pw, pill_h, pill_r, border, border_w);
         }
-        let text_color = if pill.active {
-            cfg.colors.text_active
-        } else {
-            cfg.colors.text
-        };
+        let text_color = cfg.colors.text;
 
         // Workspace name near the top, centered.
         let num_x = x + (pw - m.name_w) / 2.0;
@@ -452,7 +402,7 @@ fn draw_workspaces(
             canvas,
             &pill.name,
             num_x,
-            number_top,
+            number_top + number_dy,
             num_px,
             WEIGHT_BOLD,
             &cfg.font_family,
@@ -511,15 +461,9 @@ fn draw_workspaces(
             }
             if win.focused || is_hovered {
                 let fill = if win.focused {
-                    Rgba {
-                        a: if pill.active { 0.17 } else { 0.20 },
-                        ..text_color
-                    }
+                    Rgba { a: 0.20, ..text_color }
                 } else {
-                    Rgba {
-                        a: 0.10,
-                        ..text_color
-                    }
+                    Rgba { a: 0.10, ..text_color }
                 };
                 canvas.fill_round_rect(
                     cx - highlight_pad,

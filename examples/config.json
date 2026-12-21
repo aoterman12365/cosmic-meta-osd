@@ -45,7 +45,8 @@
       "show_divider": true,
       "divider_width": 0.5,
       "divider_alpha": 0.24,
-      "divider_offset": 0
+      "divider_offset": 0,
+      "number_offset": 0.0
     },
     "separator": {
       "spacing": 9,
