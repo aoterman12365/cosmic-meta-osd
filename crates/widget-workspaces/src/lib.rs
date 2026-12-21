@@ -144,10 +144,14 @@ fn build_pills(
     label_separator: &str,
 ) -> Vec<Pill> {
     let mut pills = Vec::new();
-    for (i, ws) in state.workspaces.iter().enumerate() {
-        if ws.hidden {
-            continue;
-        }
+    let mut ordered: Vec<(usize, &osd_core::WorkspaceInfo)> = state
+        .workspaces
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| !w.hidden)
+        .collect();
+    ordered.sort_by_key(|(i, w)| (if w.index > 0 { w.index } else { *i as i64 + 1 }, *i));
+    for (i, ws) in ordered {
         let index = if ws.index > 0 { ws.index } else { i as i64 + 1 };
         let name = ws.name.clone();
         let label = resolve_label(label_mode, label_separator, index, &name);
