@@ -177,8 +177,8 @@ Data comes from backend `system.json`; if it is older than 5 seconds or the metr
 | `number_gap` | `2` | Vertical gap between the workspace number and icon row (logical px) |
 | `divider_offset` | `0` | Vertical divider offset (logical px, negative moves up; current config uses `-6.4` to align with the bottom of the battery row) |
 | `number_offset` | `0` | Extra vertical offset for the workspace number (logical px, negative moves up; current config uses `-3.5`) |
-| `focus_bg_color` | `rgba(255, 255, 255, 0.20)` | Focused window icon highlight background color (all supported color formats) |
-| `focus_border_color` | `rgba(255, 255, 255, 0.78)` | Focused window icon highlight border color |
+| `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | Focused window icon highlight background (defaults to the COSMIC theme blue `#A1C0EB`); supports all color formats |
+| `focus_border_color` | `#a1c0eb` | Focused window icon highlight border color |
 | `show_divider` | `true` | Draw a thin horizontal divider between the number and icon row |
 | `divider_width` | `0.5` | Divider thickness (logical px) |
 | `divider_alpha` | `0.24` | Divider opacity |

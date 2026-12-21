@@ -11,6 +11,20 @@ struct HitWindow {
     window_id: String,
 }
 
+struct HitEmpty {
+    rect: Rect,
+    id: i64,
+    name: String,
+}
+
+fn default_focus_bg() -> Rgba {
+    Rgba::new(0xa1 as f32 / 255.0, 0xc0 as f32 / 255.0, 0xeb as f32 / 255.0, 0.24)
+}
+
+fn default_focus_border() -> Rgba {
+    Rgba::new(0xa1 as f32 / 255.0, 0xc0 as f32 / 255.0, 0xeb as f32 / 255.0, 1.0)
+}
+
 pub struct WorkspacesWidget {
     icon_scale: f32,
     number_gap: f32,
@@ -23,7 +37,9 @@ pub struct WorkspacesWidget {
     focus_bg: Option<Rgba>,
     focus_border: Option<Rgba>,
     hit_windows: Vec<HitWindow>,
+    hit_empty: Vec<HitEmpty>,
     hovered_window: Option<String>,
+    hovered_empty: Option<i64>,
 }
 
 impl WorkspacesWidget {
@@ -37,10 +53,12 @@ impl WorkspacesWidget {
             divider_color: None,
             divider_offset: 0.0,
             number_offset: 0.0,
-            focus_bg: None,
-            focus_border: None,
+            focus_bg: Some(default_focus_bg()),
+            focus_border: Some(default_focus_border()),
             hit_windows: Vec::new(),
+            hit_empty: Vec::new(),
             hovered_window: None,
+            hovered_empty: None,
         }
     }
 }
@@ -60,6 +78,7 @@ struct WindowIcon {
 }
 
 struct Pill {
+    id: i64,
     name: String,
     urgent: bool,
     windows: Vec<WindowIcon>,
@@ -118,6 +137,7 @@ fn build_pills(state: &RuntimeState, cfg: &OsdConfig) -> Vec<Pill> {
         }
         let overflow = total.saturating_sub(windows.len());
         pills.push(Pill {
+            id: ws.id,
             name,
             urgent: ws.urgent,
             windows,
@@ -157,6 +177,10 @@ fn compute_layout(
         );
         let mut row_w = 0.0f32;
         let row_h = icon_l;
+        if pill.windows.is_empty() && pill.overflow == 0 {
+            // Clickable empty-window placeholder.
+            row_w = icon_l;
+        }
         if !pill.windows.is_empty() {
             row_w += pill.windows.len() as f32 * icon_l
                 + pill.windows.len().saturating_sub(1) as f32 * item_gap;
@@ -213,10 +237,16 @@ impl Widget for WorkspacesWidget {
         self.divider_alpha = val_f32(Some(cfg), "divider_alpha", 0.24).clamp(0.0, 1.0);
         self.divider_offset = val_f32(Some(cfg), "divider_offset", 0.0).clamp(-64.0, 64.0);
         self.number_offset = val_f32(Some(cfg), "number_offset", 0.0).clamp(-64.0, 64.0);
-        self.focus_bg = opt_color(cfg, &["focus_bg_color", "focused_bg_color", "focus_bg"]);
-        self.focus_border = opt_color(
-            cfg,
-            &["focus_border_color", "focused_border_color", "focus_border"],
+        self.focus_bg = Some(
+            opt_color(cfg, &["focus_bg_color", "focused_bg_color", "focus_bg"])
+                .unwrap_or_else(default_focus_bg),
+        );
+        self.focus_border = Some(
+            opt_color(
+                cfg,
+                &["focus_border_color", "focused_border_color", "focus_border"],
+            )
+            .unwrap_or_else(default_focus_border),
         );
         let color = val_str(Some(cfg), "divider_color", "");
         self.divider_color = if color.is_empty() {
@@ -279,7 +309,9 @@ impl Widget for WorkspacesWidget {
             self.focus_bg,
             self.focus_border,
             &mut self.hit_windows,
+            &mut self.hit_empty,
             self.hovered_window.as_deref(),
+            self.hovered_empty,
         );
     }
 
@@ -289,23 +321,39 @@ impl Widget for WorkspacesWidget {
             .iter()
             .find(|w| point_in(w.rect, x, y))
             .map(|w| w.window_id.clone());
-        let changed = win != self.hovered_window;
+        let empty = if win.is_none() {
+            self.hit_empty
+                .iter()
+                .find(|e| point_in(e.rect, x, y))
+                .map(|e| e.id)
+        } else {
+            None
+        };
+        let changed = win != self.hovered_window || empty != self.hovered_empty;
         if changed {
             self.hovered_window = win;
+            self.hovered_empty = empty;
         }
         changed
     }
 
     fn pointer_leave(&mut self) -> bool {
-        self.hovered_window.take().is_some()
+        let changed = self.hovered_window.take().is_some() || self.hovered_empty.take().is_some();
+        changed
     }
 
     fn click(&mut self, x: f32, y: f32) -> Option<WidgetAction> {
-        self.hit_windows
-            .iter()
-            .find(|w| point_in(w.rect, x, y))
-            .map(|w| WidgetAction::FocusWindow {
+        if let Some(w) = self.hit_windows.iter().find(|w| point_in(w.rect, x, y)) {
+            return Some(WidgetAction::FocusWindow {
                 id: w.window_id.clone(),
+            });
+        }
+        self.hit_empty
+            .iter()
+            .find(|e| point_in(e.rect, x, y))
+            .map(|e| WidgetAction::ActivateWorkspace {
+                id: e.id,
+                name: e.name.clone(),
             })
     }
 }
@@ -346,9 +394,12 @@ fn draw_workspaces(
     focus_bg: Option<Rgba>,
     focus_border: Option<Rgba>,
     hit_windows: &mut Vec<HitWindow>,
+    hit_empty: &mut Vec<HitEmpty>,
     hovered_window: Option<&str>,
+    hovered_empty: Option<i64>,
 ) {
     hit_windows.clear();
+    hit_empty.clear();
     let pill_pad_x = cfg.px(cfg.pill_padding_x);
     let pill_pad_y = cfg.px(cfg.pill_padding_y);
     let pill_gap = cfg.px(cfg.pill_gap);
@@ -461,6 +512,66 @@ fn draw_workspaces(
         let mut cx = x + (pw - m.row_w) / 2.0;
         let row_area_h = (icons_bottom - row_area_top).max(m.row_h);
         let row_y = row_area_top + (row_area_h - m.row_h) / 2.0;
+        if pill.windows.is_empty() && pill.overflow == 0 {
+            let is_hovered = hovered_empty == Some(pill.id);
+            let expand = highlight_pad;
+            hit_empty.push(HitEmpty {
+                rect: Rect::new(
+                    cx - expand,
+                    row_y - expand,
+                    icon_l + 2.0 * expand,
+                    icon_l + 2.0 * expand,
+                ),
+                id: pill.id,
+                name: pill.name.clone(),
+            });
+            let placeholder_border = if is_hovered {
+                focus_border.unwrap_or_else(default_focus_border)
+            } else {
+                Rgba {
+                    a: 0.30 * text_color.a,
+                    ..text_color
+                }
+            };
+            let placeholder_bg = if is_hovered {
+                focus_bg.unwrap_or_else(default_focus_bg)
+            } else {
+                Rgba {
+                    a: 0.05,
+                    ..text_color
+                }
+            };
+            canvas.fill_round_rect(cx, row_y, icon_l, icon_l, cfg.px(8.0), placeholder_bg);
+            canvas.stroke_round_rect(
+                cx,
+                row_y,
+                icon_l,
+                icon_l,
+                cfg.px(8.0),
+                placeholder_border,
+                cfg.px(1.1).max(1.0),
+            );
+            // Small empty-window glyph inside the placeholder.
+            let wpad = icon_l * 0.25;
+            let wx = cx + wpad;
+            let wy = row_y + wpad;
+            let ww = (icon_l - 2.0 * wpad).max(4.0);
+            let wh = (icon_l - 2.0 * wpad).max(4.0);
+            let glyph = Rgba {
+                a: (if is_hovered { 0.95 } else { 0.55 }) * text_color.a,
+                ..text_color
+            };
+            canvas.stroke_round_rect(wx, wy, ww, wh, cfg.px(2.2), glyph, cfg.px(1.0));
+            let bar_y = wy + wh * 0.30;
+            canvas.fill_rect(
+                wx + cfg.px(1.2),
+                bar_y,
+                (ww - 2.0 * cfg.px(1.2)).max(1.0),
+                cfg.px(0.8).max(0.7),
+                glyph,
+            );
+            cx += icon_l;
+        }
         for (k, win) in pill.windows.iter().enumerate() {
             if k > 0 {
                 cx += item_gap;

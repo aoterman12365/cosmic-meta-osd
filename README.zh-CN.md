@@ -177,8 +177,8 @@ cargo run -- --preview /tmp/osd.png
 | `number_gap` | `2` | 工作区编号与图标行之间的垂直间距（逻辑像素） |
 | `divider_offset` | `0` | 细分隔线的垂直偏移（逻辑像素，负值上移；当前配置用 `-6.4` 对齐系统电池条下边缘） |
 | `number_offset` | `0` | 工作区编号的额外垂直偏移（逻辑像素，负值上移；当前配置用 `-3.5` 把编号上移） |
-| `focus_bg_color` | `rgba(255, 255, 255, 0.20)` | 聚焦窗口图标的高亮背景色，支持所有颜色格式 |
-| `focus_border_color` | `rgba(255, 255, 255, 0.78)` | 聚焦窗口图标的高亮边框色 |
+| `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | 聚焦窗口图标的高亮背景色（默认匹配 COSMIC 主题蓝色 `#A1C0EB`），支持所有颜色格式 |
+| `focus_border_color` | `#a1c0eb` | 聚焦窗口图标的高亮边框色 |
 | `show_divider` | `true` | 在编号与图标之间绘制一条细横线 |
 | `divider_width` | `0.5` | 细线宽度（逻辑像素） |
 | `divider_alpha` | `0.24` | 细线透明度 |
