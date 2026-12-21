@@ -119,6 +119,10 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | --- | --- | --- |
 | `icon_scale` | `1.6` | Workspace app icon size multiplier relative to root `icon_size` |
 | `number_gap` | `2` | Vertical gap between the workspace number and icon row (logical px) |
+| `show_divider` | `true` | Draw a thin horizontal divider between the number and icon row |
+| `divider_width` | `0.5` | Divider thickness (logical px) |
+| `divider_alpha` | `0.24` | Divider opacity |
+| `divider_color` | unset | Optional divider color override (defaults to the current pill text color + `divider_alpha`) |
 
 Workspace pills use a vertical layout: the number hugs the top while the larger icon row takes the remaining vertical space; pills stretch to match the media capsule height when present. Set backend `backend.json` `icon_px` to `96` or higher to keep the enlarged icons crisp.
 

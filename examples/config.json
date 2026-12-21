@@ -39,7 +39,10 @@
   "widgets": {
     "workspaces": {
       "icon_scale": 1.6,
-      "number_gap": 2
+      "number_gap": 2,
+      "show_divider": true,
+      "divider_width": 0.5,
+      "divider_alpha": 0.24
     },
     "separator": {
       "spacing": 9,

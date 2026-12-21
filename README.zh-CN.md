@@ -119,6 +119,10 @@ cargo run -- --preview /tmp/osd.png
 | --- | --- | --- |
 | `icon_scale` | `1.6` | 工作区应用图标相对根配置 `icon_size` 的放大倍数 |
 | `number_gap` | `2` | 工作区编号与图标行之间的垂直间距（逻辑像素） |
+| `show_divider` | `true` | 在编号与图标之间绘制一条细横线 |
+| `divider_width` | `0.5` | 细线宽度（逻辑像素） |
+| `divider_alpha` | `0.24` | 细线透明度 |
+| `divider_color` | 未设置 | 细线颜色覆盖（默认跟随当前 pill 的文字颜色与 `divider_alpha`） |
 
 工作区 pill 采用「上编号、下图标」的纵向排布：编号贴近顶部，图标行占据剩余更多垂直空间；有媒体胶囊时 pill 会拉伸到与胶囊同高。建议把后端 `backend.json` 的 `icon_px` 设为 `96` 或更高，以匹配放大后的图标。
 

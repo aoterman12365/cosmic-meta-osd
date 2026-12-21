@@ -940,15 +940,26 @@ impl Widget for MediaWidget {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as i64;
-            let step_ms = if self.cfg.show_clock && self.cfg.clock_second_hand && self.cfg.clock_hands {
-                250
-            } else {
+            let per_second = (self.cfg.show_progress && info.is_playing())
+                || (self.cfg.show_clock
+                    && self.cfg.clock_hands
+                    && self.cfg.clock_second_hand);
+            let per_minute = self.cfg.show_clock
+                && self.cfg.clock_hands
+                && !self.cfg.clock_second_hand;
+            let step_ms = if per_second {
                 1000
+            } else if per_minute {
+                60_000
+            } else {
+                0
             };
-            let step = now / step_ms;
-            if step != self.last_ui_step {
-                self.last_ui_step = step;
-                changed = true;
+            if step_ms > 0 {
+                let step = now / step_ms;
+                if step != self.last_ui_step {
+                    self.last_ui_step = step;
+                    changed = true;
+                }
             }
         }
         changed
@@ -1049,13 +1060,12 @@ fn local_time_parts() -> (f32, f32, f32) {
     let secs = now.as_secs() as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
-    let millis = now.subsec_millis() as f32 / 1000.0;
     if !ok {
         return (0.0, 0.0, 0.0);
     }
     let h = tm.tm_hour as f32;
     let m = tm.tm_min as f32;
-    let s = tm.tm_sec as f32 + millis;
+    let s = tm.tm_sec as f32;
     (h, m, s)
 }
 

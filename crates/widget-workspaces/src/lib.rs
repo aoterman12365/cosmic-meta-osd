@@ -1,4 +1,4 @@
-use osd_core::config::{val_f32, OsdConfig, Rgba};
+use osd_core::config::{parse_color, val_bool, val_f32, val_str, OsdConfig, Rgba};
 use osd_core::icons::IconStore;
 use osd_core::render::{Canvas, Rect, Size, RENDER_SCALE};
 use osd_core::runtime::RuntimeState;
@@ -9,6 +9,10 @@ use serde_json::Value;
 pub struct WorkspacesWidget {
     icon_scale: f32,
     number_gap: f32,
+    show_divider: bool,
+    divider_width: f32,
+    divider_alpha: f32,
+    divider_color: Option<Rgba>,
 }
 
 impl WorkspacesWidget {
@@ -16,6 +20,10 @@ impl WorkspacesWidget {
         Self {
             icon_scale: 1.6,
             number_gap: 2.0,
+            show_divider: true,
+            divider_width: 0.5,
+            divider_alpha: 0.24,
+            divider_color: None,
         }
     }
 }
@@ -102,6 +110,8 @@ fn compute_layout(
     text: &mut TextEngine,
     icon_l: f32,
     number_gap: f32,
+    show_divider: bool,
+    divider_width: f32,
 ) -> Layout {
     let pills = build_pills(state, cfg);
     let num_px = cfg.px(cfg.number_font_size);
@@ -138,7 +148,12 @@ fn compute_layout(
         }
         let content_w = name_w.max(row_w).max(icon_l);
         let width = (content_w + 2.0 * pad_x).ceil();
-        let content_h = name_h + number_gap + row_h;
+        let divider_block = if show_divider {
+            number_gap * 0.5 + divider_width + number_gap * 0.5
+        } else {
+            number_gap
+        };
+        let content_h = name_h + divider_block + row_h;
         max_content_h = max_content_h.max(content_h);
         total_w += width + if i > 0 { pill_gap } else { 0.0 };
         metrics.push(PillMetrics {
@@ -170,6 +185,15 @@ impl Widget for WorkspacesWidget {
     fn configure(&mut self, cfg: &Value, _osd: &OsdConfig) {
         self.icon_scale = val_f32(Some(cfg), "icon_scale", 1.6).clamp(0.5, 4.0);
         self.number_gap = val_f32(Some(cfg), "number_gap", 2.0).clamp(0.0, 32.0);
+        self.show_divider = val_bool(Some(cfg), "show_divider", true);
+        self.divider_width = val_f32(Some(cfg), "divider_width", 0.5).clamp(0.0, 8.0);
+        self.divider_alpha = val_f32(Some(cfg), "divider_alpha", 0.24).clamp(0.0, 1.0);
+        let color = val_str(Some(cfg), "divider_color", "");
+        self.divider_color = if color.is_empty() {
+            None
+        } else {
+            parse_color(&color)
+        };
     }
 
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size> {
@@ -179,7 +203,20 @@ impl Widget for WorkspacesWidget {
         let pill_pad_y = cfg.px(cfg.pill_padding_y);
         let icon_l = cfg.icon_px() * self.icon_scale;
         let number_gap = cfg.px(self.number_gap);
-        let layout = compute_layout(cfg, env.state, env.text, icon_l, number_gap);
+        let divider_width = if self.show_divider {
+            cfg.px(self.divider_width)
+        } else {
+            0.0
+        };
+        let layout = compute_layout(
+            cfg,
+            env.state,
+            env.text,
+            icon_l,
+            number_gap,
+            self.show_divider,
+            divider_width,
+        );
         if layout.pills.is_empty() {
             let (tw, th) = env
                 .text
@@ -203,6 +240,10 @@ impl Widget for WorkspacesWidget {
             rect,
             self.icon_scale,
             self.number_gap,
+            self.show_divider,
+            self.divider_width,
+            self.divider_alpha,
+            self.divider_color,
         );
     }
 }
@@ -216,6 +257,10 @@ fn draw_workspaces(
     rect: Rect,
     icon_scale: f32,
     number_gap: f32,
+    show_divider: bool,
+    divider_width: f32,
+    divider_alpha: f32,
+    divider_color: Option<Rgba>,
 ) {
     let pill_pad_x = cfg.px(cfg.pill_padding_x);
     let pill_pad_y = cfg.px(cfg.pill_padding_y);
@@ -225,10 +270,19 @@ fn draw_workspaces(
     let more_px = cfg.px(cfg.more_font_size);
     let icon_l = cfg.icon_px() * icon_scale;
     let num_gap = cfg.px(number_gap);
+    let divider_w = if show_divider { cfg.px(divider_width) } else { 0.0 };
     let pill_r = cfg.px(cfg.pill_radius);
     let border_w = cfg.px(cfg.border_width);
 
-    let layout = compute_layout(cfg, state, text, icon_l, num_gap);
+    let layout = compute_layout(
+        cfg,
+        state,
+        text,
+        icon_l,
+        num_gap,
+        show_divider,
+        divider_w,
+    );
     if layout.pills.is_empty() {
         let (tw, th) = text.measure("…", num_px, WEIGHT_BOLD, &cfg.font_family, None);
         let w = (tw + 2.0 * pill_pad_x).ceil().min(rect.w.max(1.0));
@@ -312,9 +366,29 @@ fn draw_workspaces(
             None,
         );
 
-        // Icons row below the number, centered in the remaining vertical area.
+        // Thin divider between the number and the icon row.
+        let row_area_top = if show_divider {
+            let divider_y = number_top + m.name_h + num_gap * 0.5;
+            let line_color = divider_color.unwrap_or(Rgba {
+                a: divider_alpha * text_color.a,
+                ..text_color
+            });
+            if divider_w > 0.0 && divider_alpha > 0.0 {
+                canvas.fill_rect(
+                    x + pill_pad_x,
+                    divider_y,
+                    (pw - 2.0 * pill_pad_x).max(1.0),
+                    divider_w,
+                    line_color,
+                );
+            }
+            divider_y + divider_w + num_gap * 0.5
+        } else {
+            number_top + m.name_h + num_gap
+        };
+
+        // Icons row below the divider, centered in the remaining vertical area.
         let mut cx = x + (pw - m.row_w) / 2.0;
-        let row_area_top = number_top + m.name_h + num_gap;
         let row_area_h = (icons_bottom - row_area_top).max(m.row_h);
         let row_y = row_area_top + (row_area_h - m.row_h) / 2.0;
         for (k, group) in pill.groups.iter().enumerate() {
