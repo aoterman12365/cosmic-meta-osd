@@ -256,6 +256,7 @@ pub struct MediaWidget {
 
 impl MediaWidget {
     pub fn new() -> Self {
+        cava::cleanup_stale_configs();
         let monitor = MediaMonitor::spawn();
         let shared = monitor.shared();
         Self {

@@ -26,6 +26,7 @@ impl CavaProcess {
     ) -> Result<Self, String> {
         let runtime_dir = cava_runtime_dir();
         let _ = fs::create_dir_all(&runtime_dir);
+        cleanup_stale_configs();
         let config_path = runtime_dir.join(format!("cava-{}.conf", std::process::id()));
         let bars = bars.clamp(1, 64);
         let cfg = format!(
@@ -159,6 +160,33 @@ ascii_max_range = 100\n",
 impl Drop for CavaProcess {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+pub fn cleanup_stale_configs() {
+    let dir = cava_runtime_dir();
+    let Ok(rd) = fs::read_dir(&dir) else {
+        return;
+    };
+    let my_pid = std::process::id();
+    for ent in rd.flatten() {
+        let name = ent.file_name();
+        let name = name.to_string_lossy();
+        let Some(rest) = name.strip_prefix("cava-") else {
+            continue;
+        };
+        let Some(pid_str) = rest.strip_suffix(".conf") else {
+            continue;
+        };
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if pid == my_pid {
+            continue;
+        }
+        if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = fs::remove_file(ent.path());
+        }
     }
 }
 
