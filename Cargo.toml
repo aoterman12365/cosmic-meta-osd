@@ -10,6 +10,7 @@ members = [
   "crates/osd-bar",
   "crates/workspace-empty",
   "crates/meta-shell",
+  "tools/text-glass-lab",
 ]
 
 [workspace.package]
