@@ -37,3 +37,43 @@ pub struct BarItem {
     #[serde(skip)]
     pub x_rank: i64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::BarItem;
+
+    #[test]
+    fn visible_defaults_true_and_fields_roundtrip() {
+        let item: BarItem = serde_json::from_str(r#"{"id":"wifi","text":"x"}"#).unwrap();
+        assert!(item.visible);
+        assert_eq!(item.beat, 0);
+        assert_eq!(item.text, "x");
+
+        let full = BarItem {
+            id: "temperature".into(),
+            text: "T 86".into(),
+            font: Some("Maple Mono".into()),
+            font_size: Some(13.0),
+            weight: Some(600),
+            color: Some("#ff6b6b".into()),
+            island: Some("left".into()),
+            order: Some(2),
+            slots: Some(4),
+            align: Some("right".into()),
+            anchor_center: true,
+            beat: 7,
+            visible: true,
+            x_rank: 0,
+        };
+        let text = serde_json::to_string(&full).unwrap();
+        let back: BarItem = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.id, full.id);
+        assert_eq!(back.text, full.text);
+        assert_eq!(back.font, full.font);
+        assert_eq!(back.color, full.color);
+        assert_eq!(back.island, full.island);
+        assert_eq!(back.slots, full.slots);
+        assert_eq!(back.beat, 7);
+        assert!(back.anchor_center);
+    }
+}

@@ -38,7 +38,6 @@ struct ResolvedItem {
 
 #[derive(Clone)]
 struct AlertEntry {
-    id: String,
     text: String,
     font: String,
     font_size: f32,
@@ -63,7 +62,6 @@ pub struct BarModel {
     center_extra_h: f32,
     last_beats: HashMap<String, u64>,
     alert: Option<CenterAlertGroup>,
-    last_tick_sec: i64,
 }
 
 impl BarModel {
@@ -76,7 +74,6 @@ impl BarModel {
             center_extra_h: 0.0,
             last_beats: HashMap::new(),
             alert: None,
-            last_tick_sec: -1,
         }
     }
 
@@ -151,7 +148,6 @@ impl BarModel {
         }
         let Some(it) = found else { return false; };
         let entry = AlertEntry {
-            id: it.id.clone(),
             text: it.text.clone(),
             font: it.font.clone(),
             font_size: it.font_size,
@@ -384,7 +380,6 @@ impl BarModel {
                 if let Some(prev) = self.last_beats.get(&it.id) {
                     if it.beat > *prev {
                         new_events.push(AlertEntry {
-                            id: it.id.clone(),
                             text: it.text.clone(),
                             font: it.font.clone(),
                             font_size: it.font_size,
@@ -748,5 +743,32 @@ fn apply_content_edge_fade(
                 data[idx + k] = (data[idx + k] as f32 * edge_mask).round().clamp(0.0, 255.0) as u8;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cubic_bezier_has_exact_endpoints_and_clamps() {
+        let curve = [0.22, 1.0, 0.36, 1.0];
+        assert_eq!(cubic_bezier(0.0, curve), 0.0);
+        assert_eq!(cubic_bezier(1.0, curve), 1.0);
+        assert_eq!(cubic_bezier(-2.0, curve), 0.0);
+        assert_eq!(cubic_bezier(3.0, curve), 1.0);
+        assert!(cubic_bezier(0.5, curve) > 0.5);
+        let mid = cubic_bezier(0.5, [0.4, 0.0, 0.2, 1.0]);
+        assert!(mid > 0.0 && mid < 1.0);
+    }
+
+    #[test]
+    fn rounded_rect_signed_distance_is_negative_inside() {
+        // 100x40 pill with radius 14, origin (0,0).
+        assert!(sd_round_rect(50.0, 20.0, 0.0, 0.0, 100.0, 40.0, 14.0) < 0.0);
+        assert!(sd_round_rect(0.5, 20.0, 0.0, 0.0, 100.0, 40.0, 14.0) < 0.0);
+        assert!(sd_round_rect(-1.0, 20.0, 0.0, 0.0, 100.0, 40.0, 14.0) > 0.0);
+        // Top-left corner outside the rounded region must be outside the shape.
+        assert!(sd_round_rect(0.5, 0.5, 0.0, 0.0, 100.0, 40.0, 14.0) > 0.0);
     }
 }

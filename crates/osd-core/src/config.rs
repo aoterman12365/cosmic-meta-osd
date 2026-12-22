@@ -220,9 +220,6 @@ pub struct BarConfig {
     pub click_radius: f32,
     pub dot_opacity: f32,
     pub font_size: f32,
-    pub left: Vec<String>,
-    pub center: Vec<String>,
-    pub right: Vec<String>,
 }
 
 impl Default for BarConfig {
@@ -253,9 +250,6 @@ impl Default for BarConfig {
             click_radius: 11.0,
             dot_opacity: 0.12,
             font_size: 12.0,
-            left: vec!["cpu".into(), "memory".into(), "temperature".into()],
-            center: vec!["clock".into()],
-            right: vec!["volume".into(), "network".into(), "battery".into()],
         }
     }
 }
@@ -621,23 +615,6 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.bar.text_edge_fade = val_bool(b, "text_edge_fade", c.bar.text_edge_fade);
         c.bar.text_edge_min_alpha = val_f32(b, "text_edge_min_alpha", c.bar.text_edge_min_alpha);
 
-        let parse_slots = |key: &str, dst: &mut Vec<String>| {
-            if let Some(arr) = bar.get(key).and_then(|v| v.as_array()) {
-                let list: Vec<String> = arr
-                    .iter()
-                    .filter_map(|v| match v {
-                        Value::String(s) => Some(s.trim().to_string()),
-                        Value::Number(n) => Some(n.to_string()),
-                        _ => None,
-                    })
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                *dst = list;
-            }
-        };
-        parse_slots("left", &mut c.bar.left);
-        parse_slots("center", &mut c.bar.center);
-        parse_slots("right", &mut c.bar.right);
 
     }
 
@@ -759,4 +736,59 @@ pub fn val_str(v: Option<&Value>, key: &str, def: &str) -> String {
         .and_then(|x| x.as_str())
         .map(|s| s.to_string())
         .unwrap_or_else(|| def.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_config_reads_bar_and_alert_visuals() {
+        let cfg = parse_config(
+            r##"{
+              "bar": {
+                "enabled": true,
+                "radius": 18,
+                "anchor_x": "left",
+                "anchor_y": 16,
+                "left_offset": -4,
+                "right_offset": -4,
+                "left": ["legacy-field-is-ignored"],
+                "background": "rgba(10, 20, 30, 0.5)"
+              },
+              "center_alert": {
+                "expand_duration_ms": 420,
+                "hold_ms": 1200,
+                "collapse_duration_ms": 300,
+                "expand_curve": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+                "scale": 1.5
+              }
+            }"##,
+        );
+        assert!(cfg.bar.enabled);
+        assert_eq!(cfg.bar.radius, 18.0);
+        assert_eq!(cfg.bar.anchor_x, BarAnchorX::Left);
+        assert_eq!(cfg.bar.anchor_y, 16.0);
+        assert_eq!(cfg.bar.left_offset, -4.0);
+        assert_eq!(cfg.bar.right_offset, -4.0);
+        assert!((cfg.bar.background.b - 30.0 / 255.0).abs() < 1e-4);
+        assert!((cfg.bar.background.a - 0.5).abs() < 1e-4);
+        assert_eq!(cfg.center_alert.expand_ms, 420);
+        assert_eq!(cfg.center_alert.hold_ms, 1200);
+        assert_eq!(cfg.center_alert.collapse_ms, 300);
+        assert_eq!(cfg.center_alert.scale, 1.5);
+        assert_eq!(cfg.center_alert.expand_curve, [0.2, 0.8, 0.2, 1.0]);
+    }
+
+    #[test]
+    fn parse_color_supports_hex_rgb_and_percent() {
+        let hex = parse_color("#ff8000").unwrap();
+        assert!((hex.r - 1.0).abs() < 1e-3);
+        assert!((hex.g - 128.0 / 255.0).abs() < 1e-3);
+        assert!((hex.b - 0.0).abs() < 1e-3);
+
+        let rgba = parse_color("rgba(255, 128, 0, 0.25)").unwrap();
+        assert!((rgba.a - 0.25).abs() < 1e-3);
+        assert!(parse_color("not-a-color").is_none());
+    }
 }

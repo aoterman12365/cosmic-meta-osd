@@ -30,6 +30,7 @@ cosmic-meta-osd-daemon（后端）
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
         $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # 电池 / 温度 / CPU / 内存 / 网络 / 音量
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/bar-items.json  # 后端生成顶栏 BarItem 与 beat
 
 cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
@@ -38,11 +39,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
-  ├── crates/widget-clock         顶栏时钟 widget
-  ├── crates/widget-network       顶栏网络状态/流量 widget
-  ├── crates/widget-volume        顶栏音量 widget
-  ├── crates/widget-metrics       顶栏 battery/temperature/cpu/memory widget
-  ├── crates/osd-bar              三段浮动顶栏布局、渲染、中心事件提示
+  ├── crates/osd-bar              通用 BarItem 三段浮动顶栏布局、渲染、中心事件提示
   └── crates/cosmic-meta-osd      可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
@@ -50,7 +47,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
 - 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
-- 顶栏和 OSD 共用同一个进程、Wayland 连接、字体/文本缓存和状态监听；未启用的 bar widget 不会实例化，关闭 bar 时不创建任何 bar surface。
+- 顶栏和 OSD 共用同一个进程、Wayland 连接、字体/文本缓存和状态监听；顶栏内容由后端生成并写入 `bar-items.json`，前端只负责读取渲染，关闭 bar 时不创建任何 bar surface。
 
 ## ✨ 功能亮点
 
@@ -66,10 +63,10 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`）移动时带动整个 bar，左右浮动块用相对边缘的偏移定位，不占窗口空间；显示项、背景透明度、阴影均可配置
+- 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`）移动时带动整个 bar，左右浮动块用相对边缘的偏移定位，不占窗口空间；显示项来自后端 `bar-items.json`，外观（圆角、背景透明度、阴影、动画）在前端配置
 - ⚡ **中心灵动岛事件提示**：内容生成器在数值过高时把对应 item 颜色设为红色；在突然升高/状态变化时发送一次 beat 事件，中心灵动岛短时展开显示该组件内容和当前颜色（红/白），随后收回恢复时间；不含水波或 ECG 线
-- 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`，bar 内置 `clock`、`network`、`volume`、`battery`、`temperature`、`cpu`、`memory`
-- ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json`
+- 🧩 **插件化 OSD 布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`。顶栏内容由后端 `bar_content` 生成完整 `BarItem`
+- ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json` / `bar-items.json`
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
 
@@ -184,13 +181,12 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `border_width` | `0` | 边框宽度；默认无边框 |
 | `opacity` | `1.0` | 整体透明度倍率 |
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | 浮动块背景/边框颜色 |
-| `text_color` | `rgba(255,255,255,0.92)` | bar 文字默认颜色；单个 widget 仍可用 `widgets.<name>.text_color` 覆盖 |
+| `text_color` | `rgba(255,255,255,0.92)` | bar 文字默认颜色；具体 item 的颜色由后端 `BarItem.color` 指定 |
 | `edge_feather` / `edge_min_alpha` | `10` / `0.15` | 灵动岛边缘羽化宽度（逻辑像素）和边缘最低背景透明度比例 |
 | `text_edge_fade` / `text_edge_min_alpha` | `true` / `0.25` | 文字/内容在靠近羽化边缘时同步渐变变透明，可把文字放进羽化渐变区 |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | 软阴影开关、额外透明边距与透明度 |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
 | `font_size` | `12` | bar widget 默认字体大小 |
-| `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["network","clock","bar-workspaces"]` / `["volume","battery"]` | 三组 widget 列表；wifi 和当前工作区数字都在中心岛内（wifi 左、时间中、工作区右）；可任意移动或留空，中心点击热区始终存在 |
 | `center_alert` | 见下 | 顶层 `center_alert` 配置控制中心灵动岛事件提示 |
 
 `center_alert`：
@@ -207,38 +203,14 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `cooldown_ms` | `500` | 事件节流，避免连续抖动 |
 | `danger_color` | `#ff6b6b` | 内置组件判定过高时使用的红色；外部 item 通过 `color` 字段直接指定颜色 |
 
-内置组件在 `widgets.<name>.alert` 中配置阈值：`cpu` / `memory` / `temperature` 支持 `high`、`delta`、`cooldown_ms`；`battery` 支持 `low`、`cooldown_ms`；`network` / `volume` 支持 `cooldown_ms`。过高时对应文字变红（持续状态）；突然升高或状态切换时触发一次中心灵动岛展开显示内容。
+顶栏内容配置已迁移到后端 `backend.json` 的 `bar_content`：`items.left/center/right` 决定三组显示项，`widgets.<name>` 配置图标、补零、槽位、对齐与 `alert` 提醒阈值。内置生成器输出完整 `BarItem`（`id`、`text`、`font`、`color`、`island`、`order`、`slots`、`align`、`anchor_center`、`beat`），前端只负责渲染，不解析 `C/R/T/S/P` 或字体内容。默认格式与图标（均由配置驱动）：CPU=`C`、内存=`R`、温度=`T`、音量=`S`、电池=`P`；静音改为 `$`，充电改为 `C`；CPU/内存/音量/电池默认补零，单位默认不显示；网络为 Nerd Font 字形 `\uf1eb`。
 
-bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表。默认只显示数值和图标，不显示多余单位；任意 widget 可通过 `"anchor": "center"` 声明以灵动岛锚点（中心点击点）居中对齐，中心岛其他 widget 自动排在其左右；当前 `clock` 声明为 `"anchor": "center"`，因此时间和中心点击热区中心重合。
-
-```json
-"widgets": {
-  "clock": { "format": "%H:%M" },
-  "network": { "wifi_label": "WLAN", "ethernet_label": "ETH", "offline_label": "OFF", "show_rate": false },
-  "volume": { "prefix": "", "suffix": "%" },
-  "battery": { "prefix": "", "suffix": "%" },
-  "temperature": { "prefix": "", "suffix": "°C" },
-  "cpu": { "prefix": "", "suffix": "%" },
-  "memory": { "prefix": "", "suffix": "%" }
-}
-```
-
-- `clock`：`format` 支持 `strftime` 风格（`%H:%M`、`%S` 等）；`%S` 时按秒刷新，否则按分钟刷新。
-- `network`：默认只绘制 wifi 伞形信号图标（`show_label=false`），不再显示 `WLAN` 文字；可用 `show_label=true` 恢复文字，或配置 `wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
-- `volume`：默认绘制喇叭图标 + 数字，默认不再显示 `%`（`suffix=""`）；支持 `show_icon`、`icon_scale`、`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
-- 内容生成器输出完整的 `BarItem` 消息（`id`、`text`、`font`、`color`、`island`、`order`、`slots`、`align`、`anchor_center`、`beat`）；bar 只负责渲染，不解析 `C/R/T/S/P` 或字体内容。当前内置生成器在 `widgets.<name>.icon` 中配置完整显示前缀（CPU=`C`、内存=`R`、温度=`T`、音量=`S`、电池=`P`），网络消息使用 Nerd Font 字形文本（`widgets.network.glyph`，默认 `\uf1eb`）；外部生成器可写 `$XDG_RUNTIME_DIR/cosmic-meta-osd/bar-items.json` 数组覆盖/追加消息。
+温度提醒使用状态机：`high` 以上持续 `samples` 个采样点才触发一次中心提示，回落到 `high - hysteresis` 以下才重新允许提醒，并带 `cooldown_ms` 冷却；普通温度波动不会触发中心岛。其他组件的阈值也在后端 `bar_content.widgets.<name>.alert` 中配置。
 手动触发中心灵动岛事件提示（测试用）：
 
 ```bash
 cosmic-meta-osd --trigger-ripple cpu
 cosmic-meta-osd --trigger-ripple temperature --ripple-amplitude 1.2
-```
-
-也支持直接写入前端在 runtime 目录创建的 `ripple.sock`（权限 `0600`）：
-
-```bash
-printf 'cpu\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
-printf '{"widget":"cpu","amplitude":1.0}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
 ```
 
 支持 `cpu`、`memory`/`mem`、`temperature`/`temp`、`battery`/`bat`、`network`/`net`、`volume`/`vol`；会在中心灵动岛展开显示对应组件内容。
@@ -351,8 +323,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`）
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`：前端监听的手动事件提示触发通道（纯文本组件名或 JSON `{"widget":"cpu"}`；为兼容保留文件名）
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`、`trigger_alert`）
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

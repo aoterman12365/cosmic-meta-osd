@@ -262,14 +262,9 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
- "widget-bar-workspaces",
- "widget-clock",
  "widget-media",
- "widget-metrics",
- "widget-network",
  "widget-separator",
  "widget-system",
- "widget-volume",
  "widget-workspaces",
 ]
 
@@ -1369,24 +1364,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "widget-bar-workspaces"
-version = "0.4.0"
-dependencies = [
- "osd-core",
- "serde_json",
-]
-
-[[package]]
-name = "widget-clock"
-version = "0.4.0"
-dependencies = [
- "libc",
- "osd-core",
- "serde_json",
- "tiny-skia",
-]
-
-[[package]]
 name = "widget-media"
 version = "0.4.0"
 dependencies = [
@@ -1397,22 +1374,6 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "zbus",
-]
-
-[[package]]
-name = "widget-metrics"
-version = "0.4.0"
-dependencies = [
- "osd-core",
- "serde_json",
-]
-
-[[package]]
-name = "widget-network"
-version = "0.4.0"
-dependencies = [
- "osd-core",
- "serde_json",
 ]
 
 [[package]]
@@ -1431,14 +1392,6 @@ dependencies = [
  "osd-core",
  "serde_json",
  "tiny-skia",
-]
-
-[[package]]
-name = "widget-volume"
-version = "0.4.0"
-dependencies = [
- "osd-core",
- "serde_json",
 ]
 
 [[package]]
