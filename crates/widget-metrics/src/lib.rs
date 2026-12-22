@@ -32,10 +32,10 @@ pub struct MetricWidget {
 impl MetricWidget {
     pub fn new(metric: Metric) -> Self {
         let (name, prefix, suffix, min, max, decimals) = match metric {
-            Metric::Battery => ("battery", "", "%", 0.0, 100.0, 0),
-            Metric::Temperature => ("temperature", "", "°C", 20.0, 100.0, 0),
-            Metric::Cpu => ("cpu", "", "%", 0.0, 100.0, 0),
-            Metric::Memory => ("memory", "", "G", 0.0, 32.0, 1),
+            Metric::Battery => ("battery", "", "", 0.0, 100.0, 0),
+            Metric::Temperature => ("temperature", "", "", 20.0, 100.0, 0),
+            Metric::Cpu => ("cpu", "", "", 0.0, 100.0, 0),
+            Metric::Memory => ("memory", "", "", 0.0, 32.0, 1),
         };
         Self {
             metric,

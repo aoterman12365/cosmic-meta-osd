@@ -531,9 +531,10 @@ impl BarModel {
                 target_text = Some((alert.text.clone(), alert.color, open));
             }
         }
+        let base_font = cfg.px(cfg.bar.font_size);
+        let alert_font_final = base_font * ca.scale;
         let (pill_w, pill_h) = if let Some((t, _, o)) = &target_text {
-            let size = cfg.px(cfg.bar.font_size);
-            let (tw, _) = text.measure(t, size, WEIGHT_SEMIBOLD, &cfg.font_family, None);
+            let (tw, _) = text.measure(t, alert_font_final, WEIGHT_SEMIBOLD, &cfg.font_family, None);
             let base_w = (tw + 2.0 * cfg.px(ca.padding_x)).max(normal_w + cfg.px(16.0));
             let target_w = (base_w * ca.scale)
                 .min(cfg.px(ca.max_width).max(normal_w + cfg.px(16.0)))
@@ -565,7 +566,7 @@ impl BarModel {
             );
         }
         if let Some((alert_text, alert_color, open)) = target_text {
-            let size = cfg.px(cfg.bar.font_size);
+            let size = base_font * (1.0 + (ca.scale - 1.0) * open);
             let (tw, th) = text.measure(&alert_text, size, WEIGHT_SEMIBOLD, &cfg.font_family, None);
             let mut color = alert_color;
             color.a *= open;

@@ -190,7 +190,7 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | 软阴影开关、额外透明边距与透明度 |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
 | `font_size` | `12` | bar widget 默认字体大小 |
-| `left` / `center` / `right` | `["cpu","memory","temperature","network"]` / `["clock"]` / `["bar-workspaces","volume","battery"]` | 三组 widget 列表；wifi 位于中心岛左侧，紧凑工作区位于中心岛右侧；可任意移动或留空，中心点击热区始终存在 |
+| `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["network","clock","bar-workspaces"]` / `["volume","battery"]` | 三组 widget 列表；wifi 和当前工作区数字都在中心岛内（wifi 左、时间中、工作区右）；可任意移动或留空，中心点击热区始终存在 |
 | `center_alert` | 见下 | 顶层 `center_alert` 配置控制中心灵动岛事件提示 |
 
 `center_alert`：
@@ -200,7 +200,7 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `enabled` | `true` | 是否启用中心灵动岛事件提示 |
 | `expand_duration_ms` / `hold_ms` / `collapse_duration_ms` | `200` / `850` / `260` | 展开、保持、收回时长（毫秒） |
 | `max_width` / `padding_x` | `230` / `14` | 中心展开最大宽度与文字左右 padding |
-| `scale` | `1.18` | 中心提示展开时的整体放大倍率（同时作用于宽高，受 `max_width` 限制） |
+| `scale` | `1.18` | 中心提示展开时的整体放大倍率（同时作用于宽高和字体大小，受 `max_width` 限制） |
 | `expand_curve` / `collapse_curve` | `[0.22,1,0.36,1]` / `[0.4,0,0.2,1]` | 展开/收回的 cubic-bezier 曲线，支持数组 `[x1,y1,x2,y2]` 或 `"cubic-bezier(...)"` 字符串 |
 | `height_extra` | `4` | 展开时额外高度（逻辑像素，居中对称） |
 | `clock_fade_ms` | `120` | 时间内容淡出时间 |
@@ -226,7 +226,7 @@ bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表�
 - `clock`：`format` 支持 `strftime` 风格（`%H:%M`、`%S` 等）；`%S` 时按秒刷新，否则按分钟刷新。
 - `network`：默认只绘制 wifi 伞形信号图标（`show_label=false`），不再显示 `WLAN` 文字；可用 `show_label=true` 恢复文字，或配置 `wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
 - `volume`：默认绘制喇叭图标 + 数字，默认不再显示 `%`（`suffix=""`）；支持 `show_icon`、`icon_scale`、`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
-- `battery` / `temperature` / `cpu` / `memory`：默认均在数字左侧绘制对应图标（电池/温度计/芯片/内存）；`memory` 使用 `used_gb` 并以 `G` 为单位（默认 `suffix="G"`、`decimals=1`），不再显示百分比；支持 `show_icon` / `icon_scale`、`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。紧凑工作区 `bar-workspaces` 支持 `label_mode`、`label_separator`、`font_size`、`show_empty`、`active_bg_color` / `active_border_color`。
+- `battery` / `temperature` / `cpu` / `memory`：默认均在数字左侧绘制对应图标（电池/温度计/芯片/内存），默认不显示 `%`、`°C`、`G` 等单位（`suffix=""`）；`memory` 使用 `used_gb`（默认 `decimals=1`）；支持 `show_icon` / `icon_scale`、`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。`bar-workspaces` 默认 `current_only=true`，只显示当前聚焦工作区的一个数字，无其他信息。
 手动触发中心灵动岛事件提示（测试用）：
 
 ```bash

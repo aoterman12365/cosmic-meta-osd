@@ -167,7 +167,7 @@
     },
     "battery": {
       "prefix": "",
-      "suffix": "%",
+      "suffix": "",
       "alert": {
         "low": 15,
         "cooldown_ms": 2500
@@ -175,7 +175,7 @@
     },
     "temperature": {
       "prefix": "",
-      "suffix": "°C",
+      "suffix": "",
       "alert": {
         "high": 82,
         "delta": 6,
@@ -184,7 +184,7 @@
     },
     "cpu": {
       "prefix": "",
-      "suffix": "%",
+      "suffix": "",
       "alert": {
         "high": 78,
         "delta": 22,
@@ -193,7 +193,7 @@
     },
     "memory": {
       "prefix": "",
-      "suffix": "G",
+      "suffix": "",
       "alert": {
         "high": 88,
         "delta": 6,
@@ -201,7 +201,10 @@
       },
       "decimals": 1
     },
-    "bar-workspaces": {}
+    "bar-workspaces": {
+      "current_only": true,
+      "font_size": 12
+    }
   },
   "hot_edge": {
     "enabled": true,
@@ -231,14 +234,14 @@
     "left": [
       "cpu",
       "memory",
-      "temperature",
-      "network"
+      "temperature"
     ],
     "center": [
-      "clock"
+      "network",
+      "clock",
+      "bar-workspaces"
     ],
     "right": [
-      "bar-workspaces",
       "volume",
       "battery"
     ],
