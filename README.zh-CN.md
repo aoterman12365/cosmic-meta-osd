@@ -42,8 +42,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/widget-network       顶栏网络状态/流量 widget
   ├── crates/widget-volume        顶栏音量 widget
   ├── crates/widget-metrics       顶栏 battery/temperature/cpu/memory widget
-  ├── crates/bar-ripple           半透明渐变波纹场：时空衰减、波长拉长、叠加混色
-  ├── crates/osd-bar              三段浮动顶栏布局、渲染、波纹触发
+  ├── crates/osd-bar              三段浮动顶栏布局、渲染、中心事件提示
   └── crates/cosmic-meta-osd      可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
@@ -68,7 +67,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
 - 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`）移动时带动整个 bar，左右浮动块用相对边缘的偏移定位，不占窗口空间；显示项、背景透明度、阴影均可配置
-- 🌊 **波纹提示**：温度/CPU/内存/电池/网络/音量变化时从对应 widget 发出俯视二维水面波纹：波面随时间与空间扩散、衰减，波长逐渐拉长；波高连续映射到可见光波长形成流动的虹彩渐变，不同组件的波纹相位不同并叠加；只在浮动块内显示
+- ⚡ **中心灵动岛事件提示**：内容生成器在数值过高时把对应 item 颜色设为红色；在突然升高/状态变化时发送一次 beat 事件，中心灵动岛短时展开显示该组件内容和当前颜色（红/白），随后收回恢复时间；不含水波或 ECG 线
 - 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`，bar 内置 `clock`、`network`、`volume`、`battery`、`temperature`、`cpu`、`memory`
 - ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json`
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
@@ -192,27 +191,21 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
 | `font_size` | `12` | bar widget 默认字体大小 |
 | `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["clock"]` / `["volume","network","battery"]` | 三组 widget 列表；可任意移动或留空，中心点击热区始终存在 |
-| `ripple.*` | 见下 | 波纹全局参数（组件可在 `widgets.<name>.ripple` 中单独覆盖） |
+| `center_alert` | 见下 | 顶层 `center_alert` 配置控制中心灵动岛事件提示 |
 
-`bar.ripple`：
+`center_alert`：
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `enabled` | `true` | 是否启用波纹 |
-| `max_height` | `15` | 波纹强度/高度尺度（默认 15，越大越明显，允许 0–64） |
-| `speed` | `230` | 波前扩散速度（逻辑像素/秒） |
-| `initial_wavelength` | `34` | 初始波长 |
-| `wavelength_time_growth` | `0.70` | 波长随时间拉长系数（每秒） |
-| `wavelength_space_growth` | `0.008` | 波长随距离拉长系数（每逻辑像素） |
-| `decay_ms` | `1500` | 时间振幅衰减时间常数（毫秒） |
-| `space_decay` | `650` | 空间振幅衰减距离（逻辑像素） |
-| `duration_ms` | `4500` | 单次波纹最长存活时间 |
-| `stop_fade_ms` | `1200` | 停止前平滑淡出时长（毫秒，20–15000）；使用 smoothstep 阻尼收尾，避免波纹突然消失，也可在组件 `ripple.stop_fade_ms` 单独覆盖 |
-| `opacity` | `0.55` | 波纹面整体透明度 |
-| `fps` | `30` | 仅有活动波纹时的动画帧率；无波纹时彻底停止动画定时器 |
-| `frequency` | `6.8` | 波的时间频率（Hz）；相位按 `k·r − 2π·f·t` 流动，和空间波长共同决定外扩速度 |
-| `wavelength_min_nm` / `wavelength_max_nm` | `410` / `690` | 波高映射到的可见光波长范围（nm，380–780），波高在范围内连续变化 |
-| `cross_islands` | `true` | 波纹是否允许跨越空隙传播到其他浮动块；关闭后只显示在发出该波的浮动块内 |
+| `enabled` | `true` | 是否启用中心灵动岛事件提示 |
+| `expand_duration_ms` / `hold_ms` / `collapse_duration_ms` | `200` / `850` / `260` | 展开、保持、收回时长（毫秒） |
+| `max_width` / `padding_x` | `230` / `14` | 中心展开最大宽度与文字左右 padding |
+| `height_extra` | `4` | 展开时额外高度（逻辑像素，居中对称） |
+| `clock_fade_ms` | `120` | 时间内容淡出时间 |
+| `cooldown_ms` | `500` | 事件节流，避免连续抖动 |
+| `danger_color` | `#ff6b6b` | 内置组件判定过高时使用的红色；外部 item 通过 `color` 字段直接指定颜色 |
+
+内置组件在 `widgets.<name>.alert` 中配置阈值：`cpu` / `memory` / `temperature` 支持 `high`、`delta`、`cooldown_ms`；`battery` 支持 `low`、`cooldown_ms`；`network` / `volume` 支持 `cooldown_ms`。过高时对应文字变红（持续状态）；突然升高或状态切换时触发一次中心灵动岛展开显示内容。
 
 bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表。默认只显示数值和单位，不显示名称前缀；`prefix` / `suffix` 可按需自定义：
 
@@ -232,9 +225,7 @@ bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表�
 - `network`：默认只绘制 wifi 伞形信号图标（`show_label=false`），不再显示 `WLAN` 文字；可用 `show_label=true` 恢复文字，或配置 `wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
 - `volume`：`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
 - `battery` / `temperature` / `cpu` / `memory`：`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。
-- 每个会变化的信息 widget 可写 `ripple` 子对象，单独覆盖波纹参数：`enabled`、`color_low`、`color_high`、`color`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed`、`wavelength`、`frequency`、`decay_ms`、`space_decay`、`duration_ms`、`stop_fade_ms`、`wavelength_min_nm` / `wavelength_max_nm`（或 `spectrum_min_nm` / `spectrum_max_nm`）、`wavelength_time_growth`、`wavelength_space_growth`、`cross_islands`，以及兼容的 `speed_scale` / `wavelength_scale` / `decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹是俯视二维圆形扩散波面，高度连续映射到光谱颜色，叠加时按颜色混合。
-
-手动触发某个组件的波纹（测试用）：
+手动触发中心灵动岛事件提示（测试用）：
 
 ```bash
 cosmic-meta-osd --trigger-ripple cpu
@@ -248,7 +239,7 @@ printf 'cpu\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.so
 printf '{"widget":"cpu","amplitude":1.0}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
 ```
 
-支持 `cpu`、`memory`/`mem`、`temperature`/`temp`、`battery`/`bat`、`network`/`net`、`volume`/`vol`；会使用该 widget 配置的颜色和波纹参数。
+支持 `cpu`、`memory`/`mem`、`temperature`/`temp`、`battery`/`bat`、`network`/`net`、`volume`/`vol`；会在中心灵动岛展开显示对应组件内容。
 
 ### `widgets.system`
 
@@ -359,19 +350,9 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`）
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`：前端监听的手动波纹触发通道（纯文本组件名或 JSON `{"widget":"cpu","amplitude":1.0}`）
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`：前端监听的手动事件提示触发通道（纯文本组件名或 JSON `{"widget":"cpu"}`；为兼容保留文件名）
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
-
-### UI 快速迭代实验场
-
-波纹、光谱、边缘羽化、阴影和波源偏移可以用 `tools/ripple-lab` 在浏览器里实时调参，不影响正在运行的真实 bar：
-
-```bash
-./tools/ripple-lab/run.sh
-```
-
-详见 [`tools/ripple-lab/README.md`](tools/ripple-lab/README.md)。
 
 ## 🔍 调试
 

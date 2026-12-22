@@ -42,8 +42,7 @@ cosmic-meta-osd (this repository, Rust workspace)
   ├── crates/widget-network       floating bar network status/rate widget
   ├── crates/widget-volume        floating bar volume widget
   ├── crates/widget-metrics       bar battery/temperature/cpu/memory widgets
-  ├── crates/bar-ripple           translucent gradient ripple field: spatio-temporal decay and color addition
-  ├── crates/osd-bar              three-island floating bar layout, rendering and ripple triggers
+  ├── crates/osd-bar              three-island floating bar layout, rendering and center alerts
   └── crates/cosmic-meta-osd      binary: Wayland layer-shell, inotify, main loop
 ```
 
@@ -68,7 +67,7 @@ cosmic-meta-osd (this repository, Rust workspace)
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
 - 🪟 **Floating top bar**: three independent `overlay` layer-shell islands (left/center/right) plus a transparent center click hotspot; the clickable dot is the absolute anchor (`anchor_x`/`anchor_y`) and moving it moves the whole bar, while left/right islands use offsets relative to the screen edges; no window space is reserved and content, background opacity and shadow are configurable
-- 🌊 **Ripple cues**: temperature/CPU/memory/battery/network/volume changes emit a top-down 2D water-surface ripple from the widget, spreading and decaying in time and space while wavelengths stretch; wave height maps continuously to visible-light wavelength for a flowing iridescent gradient, with phase-shifted overlapping ripples clipped to the floating islands only
+- ⚡ **Center-island event alert**: a content generator sets an item color to red when a value is too high, and sends one beat event on a sudden rise/state change; the center island briefly expands to show that component value in its current color (red/white), then collapses back to the clock; no water ripples or ECG line
 - 🧩 **Plugin layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; OSD built-ins: `system`, `separator`, `workspaces`, `media`; bar built-ins: `clock`, `network`, `volume`, `battery`, `temperature`, `cpu`, `memory`
 - ⚡ **Hot reload**: `config.json` reloads within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json`
 - 🛡 **Stale protection**: OSD automatically hides if backend `updated_ms` is older than 3 seconds
@@ -192,27 +191,21 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
 | `font_size` | `12` | Default bar widget font size |
 | `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["clock"]` / `["volume","network","battery"]` | Widget lists for each slot; move widgets freely or leave slots empty; the center hotspot always stays available |
-| `ripple.*` | see below | Global ripple parameters (per-widget overrides under `widgets.<name>.ripple`) |
+| `center_alert` | see below | Top-level `center_alert` config controls the center-island event alert |
 
-`bar.ripple`:
+`center_alert`:
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `enabled` | `true` | Enable ripple effects |
-| `max_height` | `15` | Ripple height/intensity scale (default 15, higher is more visible, range 0–64) |
-| `speed` | `230` | Wavefront speed in logical pixels/second |
-| `initial_wavelength` | `34` | Initial wavelength |
-| `wavelength_time_growth` | `0.70` | Wavelength stretch factor per second |
-| `wavelength_space_growth` | `0.008` | Wavelength stretch factor per logical pixel of distance |
-| `decay_ms` | `1500` | Temporal amplitude decay constant in milliseconds |
-| `space_decay` | `650` | Spatial amplitude decay distance in logical pixels |
-| `duration_ms` | `4500` | Maximum lifetime of one ripple |
-| `stop_fade_ms` | `1200` | Smooth damping fade-out duration before ending (ms, 20–15000) using smoothstep; avoids abrupt disappearance; overridable per-widget via `ripple.stop_fade_ms` |
-| `opacity` | `0.55` | Overall ripple surface opacity |
-| `fps` | `30` | Animation frame rate only while ripples are active; no timer runs when idle |
-| `frequency` | `6.8` | Temporal wave frequency (Hz); phase flows as `k·r − 2π·f·t`, together with spatial wavelength determining outward motion |
-| `wavelength_min_nm` / `wavelength_max_nm` | `410` / `690` | Visible-light wavelength range (nm, 380–780) that wave height maps to continuously |
-| `cross_islands` | `true` | Whether a ripple may propagate across gaps to other islands; when false it stays inside its source island |
+| `enabled` | `true` | Enable the center-island event alert |
+| `expand_duration_ms` / `hold_ms` / `collapse_duration_ms` | `200` / `850` / `260` | Expansion, hold and collapse durations (ms) |
+| `max_width` / `padding_x` | `230` / `14` | Maximum expanded center width and horizontal text padding |
+| `height_extra` | `4` | Extra height while expanded (logical px, centered) |
+| `clock_fade_ms` | `120` | Clock fade time |
+| `cooldown_ms` | `500` | Event throttle to avoid rapid jitter |
+| `danger_color` | `#ff6b6b` | Red used by built-in generators when too high; external items pass `color` directly |
+
+Built-in generators configure thresholds under `widgets.<name>.alert`: `cpu` / `memory` / `temperature` support `high`, `delta`, `cooldown_ms`; `battery` supports `low`, `cooldown_ms`; `network` / `volume` support `cooldown_ms`. Too-high values turn the item text red (persistent state); sudden rises/state changes trigger the center-island expansion.
 
 Bar widgets are configured under `widgets.<name>` in the same table as OSD widgets. Values are shown without name prefixes by default; customize `prefix` / `suffix` as needed:
 
@@ -232,9 +225,7 @@ Bar widgets are configured under `widgets.<name>` in the same table as OSD widge
 - `network`: draws an umbrella-shaped WiFi icon by default (`show_label=false`) instead of `WLAN` text; set `show_label=true` to restore text. Supports `wifi_label`, `ethernet_label`, `other_label`, `offline_label`, `unavailable_label`, `show_rate`, `rate_suffix`, `prefix`/`suffix`, `font_size`, `text_color`.
 - `volume`: `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
 - `battery` / `temperature` / `cpu` / `memory`: `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`.
-- Each changing widget may define a `ripple` object to override its own ripple independently: `enabled`, `color_low`, `color_high`, `color`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed`, `wavelength`, `frequency`, `decay_ms`, `space_decay`, `duration_ms`, `stop_fade_ms`, `wavelength_min_nm` / `wavelength_max_nm` (or `spectrum_min_nm` / `spectrum_max_nm`), `wavelength_time_growth`, `wavelength_space_growth`, `cross_islands`, plus compatible `speed_scale` / `wavelength_scale` / `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; ripples are top-down 2D circular wave surfaces whose height maps continuously to spectral color, blended when overlapping.
-
-Trigger a widget ripple manually for testing:
+Trigger a center-island alert manually for testing:
 
 ```bash
 cosmic-meta-osd --trigger-ripple cpu
@@ -248,7 +239,7 @@ printf 'cpu\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.so
 printf '{"widget":"cpu","amplitude":1.0}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
 ```
 
-Accepted names: `cpu`, `memory`/`mem`, `temperature`/`temp`, `battery`/`bat`, `network`/`net`, `volume`/`vol`; the widget's configured colors and ripple parameters are used.
+Accepted names: `cpu`, `memory`/`mem`, `temperature`/`temp`, `battery`/`bat`, `network`/`net`, `volume`/`vol`; the center island expands to show that widget value.
 
 ### `widgets.system`
 
@@ -359,19 +350,9 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`, `activate_workspace`, `set_interests`)
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`: frontend manual ripple trigger socket (plain widget name or JSON `{"widget":"cpu","amplitude":1.0}`)
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`: frontend manual alert trigger socket (plain widget name or JSON `{"widget":"cpu"}`; filename kept for compatibility)
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
-
-### UI iteration lab
-
-Tune ripples, spectral colors, edge feathering, shadow and source offsets live in the browser without touching the running bar:
-
-```bash
-./tools/ripple-lab/run.sh
-```
-
-See [`tools/ripple-lab/README.md`](tools/ripple-lab/README.md).
 
 ## 🔍 Debugging
 

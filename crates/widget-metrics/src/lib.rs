@@ -22,6 +22,7 @@ pub struct MetricWidget {
     decimals: usize,
     font_size: f32,
     text_color: Option<Rgba>,
+    state_color: Option<Rgba>,
     text: String,
 }
 
@@ -43,6 +44,7 @@ impl MetricWidget {
             decimals: 0,
             font_size: 12.0,
             text_color: None,
+            state_color: None,
             text: "--".into(),
         }
     }
@@ -96,6 +98,7 @@ impl Widget for MetricWidget {
             .or_else(|| cfg.get("color"))
             .and_then(|v| v.as_str())
             .and_then(parse_color);
+        self.state_color = None;
     }
 
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size> {
@@ -109,7 +112,7 @@ impl Widget for MetricWidget {
 
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let size = self.size(env.cfg);
-        let color = self.text_color.unwrap_or(env.cfg.bar.text_color);
+        let color = self.state_color.or(self.text_color).unwrap_or(env.cfg.bar.text_color);
         let (_, th) = env.text.measure(
             &self.text,
             size,
@@ -128,6 +131,14 @@ impl Widget for MetricWidget {
             color,
             None,
         );
+    }
+
+    fn set_state_color(&mut self, color: Option<osd_core::Rgba>) {
+        self.state_color = color;
+    }
+
+    fn display_text(&self) -> Option<String> {
+        if self.text.is_empty() { None } else { Some(self.text.clone()) }
     }
 }
 

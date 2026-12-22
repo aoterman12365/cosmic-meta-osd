@@ -1,4 +1,4 @@
-use crate::config::{widget_config, OsdConfig};
+use crate::config::{widget_config, OsdConfig, Rgba};
 use crate::icons::IconStore;
 use crate::render::{Canvas, Rect, Size};
 use crate::runtime::RuntimeState;
@@ -55,6 +55,12 @@ pub trait Widget {
         false
     }
     fn click(&mut self, _x: f32, _y: f32) -> Option<WidgetAction> {
+        None
+    }
+    /// Dynamic status color supplied by the content generator (e.g. red when high).
+    fn set_state_color(&mut self, _color: Option<Rgba>) {}
+    /// Current display text for center-island alerts.
+    fn display_text(&self) -> Option<String> {
         None
     }
 }

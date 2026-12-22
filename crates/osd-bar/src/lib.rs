@@ -1,10 +1,9 @@
-use bar_ripple::{RippleField, RippleSource};
-use osd_core::config::{
-    parse_color, val_bool, val_f32, val_i64, widget_config, BarAnchorX, OsdConfig, Rgba,
-};
+use osd_core::config::{val_f32, val_i64, widget_config, OsdConfig, Rgba};
 use osd_core::render::{Canvas, Rect, Size};
 use osd_core::runtime::RuntimeState;
-use osd_core::{DrawEnv, IconStore, MeasureEnv, TextEngine, Widget, WidgetRegistry};
+use osd_core::{
+    DrawEnv, IconStore, MeasureEnv, TextEngine, Widget, WidgetRegistry, WEIGHT_SEMIBOLD,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -22,6 +21,7 @@ pub struct SideLayout {
     pub body_h: f32,
 }
 
+#[derive(Default)]
 struct TriggerState {
     baseline: Option<f32>,
     last_scalar: Option<f32>,
@@ -31,28 +31,23 @@ struct TriggerState {
     initialized: bool,
 }
 
-impl Default for TriggerState {
-    fn default() -> Self {
-        Self {
-            baseline: None,
-            last_scalar: None,
-            last_bool: None,
-            last_kind: None,
-            cooldown_until: 0,
-            initialized: false,
-        }
-    }
+struct CenterAlert {
+    text: String,
+    color: Rgba,
+    start_ms: i64,
 }
 
 pub struct BarModel {
     pub islands: [Vec<Box<dyn Widget>>; SIDES],
     layouts: [Option<SideLayout>; SIDES],
     body_h: f32,
-    positions: HashMap<String, f32>,
-    bounds: HashMap<String, (f32, f32)>,
-    ripple: RippleField,
+    center_span_w: f32,
+    center_extra_h: f32,
     triggers: HashMap<String, TriggerState>,
+    colors: HashMap<String, Option<Rgba>>,
     last_system_updated_ms: i64,
+    alert: Option<CenterAlert>,
+    alert_cooldown_until: i64,
 }
 
 impl BarModel {
@@ -62,23 +57,30 @@ impl BarModel {
             registry.build_names(&cfg.bar.center, cfg),
             registry.build_names(&cfg.bar.right, cfg),
         ];
-        for w in islands.iter().flatten() {
-            let _ = w;
-        }
         Self {
             islands,
             layouts: [None, None, None],
             body_h: 0.0,
-            positions: HashMap::new(),
-            bounds: HashMap::new(),
-            ripple: RippleField::new(),
+            center_span_w: 0.0,
+            center_extra_h: 0.0,
             triggers: HashMap::new(),
+            colors: HashMap::new(),
             last_system_updated_ms: i64::MIN,
+            alert: None,
+            alert_cooldown_until: 0,
         }
     }
 
     pub fn body_height(&self) -> f32 {
         self.body_h
+    }
+
+    pub fn center_span_w(&self) -> f32 {
+        self.center_span_w
+    }
+
+    pub fn center_extra_h(&self) -> f32 {
+        self.center_extra_h
     }
 
     pub fn layout(&self, side: usize) -> Option<&SideLayout> {
@@ -107,57 +109,20 @@ impl BarModel {
         changed
     }
 
-    pub fn clear_ripples(&mut self) {
-        self.ripple.clear();
-    }
-
-    /// Manually emit a ripple for a configured bar widget (used by the ripple socket / CLI).
-    pub fn trigger_ripple(
-        &mut self,
-        cfg: &OsdConfig,
-        name: &str,
-        now_ms: i64,
-        amplitude: f32,
-    ) -> bool {
-        let lower = name.trim().to_ascii_lowercase();
-        let name: &str = match lower.as_str() {
-            "temp" => "temperature",
-            "mem" | "ram" => "memory",
-            "bat" => "battery",
-            "net" | "wifi" => "network",
-            "vol" => "volume",
-            other => other,
-        };
-        if !matches!(
-            name,
-            "cpu" | "memory" | "temperature" | "battery" | "network" | "volume"
-        ) {
+    pub fn center_alert_active(&mut self, now_ms: i64, cfg: &OsdConfig) -> bool {
+        if !cfg.center_alert.enabled {
+            self.alert = None;
             return false;
         }
-        let Some(&x) = self.positions.get(name) else {
-            return false;
-        };
-        let wcfg = widget_config(cfg, name).cloned().unwrap_or(Value::Null);
-        let rcfg = wcfg.get("ripple").cloned().unwrap_or(Value::Null);
-        let bounds = self.bounds.get(name).copied();
-        let Some(src) = make_source(cfg, &rcfg, name, x, now_ms, amplitude, bounds) else {
-            return false;
-        };
-        self.ripple.push(src);
-        true
-    }
-
-    pub fn ripple_count(&self) -> usize {
-        self.ripple.len()
-    }
-
-    pub fn active_ripples(&mut self, now_ms: i64, cfg: &OsdConfig) -> bool {
-        if !cfg.bar.ripple.enabled {
-            self.ripple.clear();
-            return false;
+        if let Some(a) = &self.alert {
+            let total = cfg.center_alert.expand_ms
+                + cfg.center_alert.hold_ms
+                + cfg.center_alert.collapse_ms;
+            if now_ms - a.start_ms >= total {
+                self.alert = None;
+            }
         }
-        self.ripple.prune(now_ms);
-        !self.ripple.is_empty()
+        self.alert.is_some()
     }
 
     pub fn prepare_layout(
@@ -171,7 +136,8 @@ impl BarModel {
         let pad_x = cfg.px(cfg.bar.padding_x);
         let pad_y = cfg.px(cfg.bar.padding_y);
         let gap = cfg.px(cfg.bar.gap);
-        let mut measured: [Vec<Option<(String, Size)>>; SIDES] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut measured: [Vec<Option<(String, Size)>>; SIDES] =
+            [Vec::new(), Vec::new(), Vec::new()];
         let mut max_h = 0.0f32;
         {
             let mut menv = MeasureEnv {
@@ -202,16 +168,7 @@ impl BarModel {
             0.0
         };
         self.body_h = body_h;
-        self.positions.clear();
-        self.bounds.clear();
-        let anchor_x = match cfg.bar.anchor_x {
-            BarAnchorX::Center => output_w / 2.0,
-            BarAnchorX::Left => 0.0,
-            BarAnchorX::Right => output_w,
-            BarAnchorX::Px(x) => x,
-        };
-        let margin_left = cfg.bar.left_offset;
-        let margin_right = cfg.bar.right_offset;
+        let _ = output_w;
         for side in 0..SIDES {
             let mut entries: Vec<(String, Size)> = Vec::new();
             for item in measured[side].drain(..) {
@@ -231,7 +188,7 @@ impl BarModel {
                 }
             }
             let body_w = (content_w + 2.0 * pad_x).ceil();
-            let mut rects: Vec<(String, Rect)> = Vec::new();
+            let mut rects = Vec::new();
             let mut x = pad_x;
             for (name, sz) in &entries {
                 rects.push((
@@ -239,20 +196,6 @@ impl BarModel {
                     Rect::new(x, pad_y + (max_h - sz.h) / 2.0, sz.w, sz.h),
                 ));
                 x += sz.w + gap;
-            }
-            // Global x of the body's left edge on screen.
-            let global_body_x = match side {
-                SIDE_LEFT => margin_left,
-                SIDE_CENTER => anchor_x - body_w / 2.0,
-                _ => output_w - margin_right - body_w,
-            };
-            for (name, rect) in &rects {
-                self.positions
-                    .entry(name.clone())
-                    .or_insert(global_body_x + rect.x + rect.w / 2.0);
-                self.bounds
-                    .entry(name.clone())
-                    .or_insert((global_body_x, global_body_x + body_w));
             }
             self.layouts[side] = Some(SideLayout {
                 widgets: rects,
@@ -262,48 +205,51 @@ impl BarModel {
                 body_h,
             });
         }
+        let ca = &cfg.center_alert;
+        if ca.enabled {
+            let normal_center = self.layouts[SIDE_CENTER]
+                .as_ref()
+                .map(|l| l.body_w)
+                .unwrap_or(0.0);
+            self.center_span_w = normal_center.max(cfg.px(ca.max_width).ceil());
+            self.center_extra_h = cfg.px(ca.height_extra).max(0.0);
+        } else {
+            self.center_span_w = self.layouts[SIDE_CENTER]
+                .as_ref()
+                .map(|l| l.body_w)
+                .unwrap_or(0.0);
+            self.center_extra_h = 0.0;
+        }
     }
 
-    /// Trigger ripple sources when the backend system snapshot changes.
+    /// Content-generator semantics for built-in widgets:
+    ///  - danger level -> red text color (continuous state)
+    ///  - sudden rise / notable change -> trigger center alert (discrete event)
     pub fn detect_triggers(&mut self, cfg: &OsdConfig, state: &RuntimeState, now_ms: i64) {
         let sys = &state.system;
         if !sys.is_fresh(now_ms) || sys.updated_ms == self.last_system_updated_ms {
             return;
         }
         self.last_system_updated_ms = sys.updated_ms;
-        if !cfg.bar.ripple.enabled {
-            return;
-        }
-        // Collect (widget name, trigger style config) for known bar widgets.
-        let names: Vec<String> = self
+        let danger = cfg.center_alert.danger_color;
+        let active_names: Vec<String> = self
             .islands
             .iter()
             .flatten()
             .map(|w| w.name().split(':').next().unwrap_or("").to_string())
             .collect();
-        for name in names {
-            let kind = match name.as_str() {
-                "cpu" | "memory" | "temperature" | "battery" | "network" | "volume" => name.as_str(),
-                _ => continue,
-            };
-            let Some(&x) = self.positions.get(&name) else {
-                continue;
-            };
-            let wcfg = widget_config(cfg, &name).cloned().unwrap_or(Value::Null);
-            let rcfg = wcfg.get("ripple").cloned().unwrap_or(Value::Null);
-            let rc = Some(&rcfg);
-            let enabled = val_bool(rc, "enabled", true);
-            if !enabled {
+        for name in active_names {
+            let kind = name.as_str();
+            if !matches!(kind, "cpu" | "memory" | "temperature" | "battery" | "network" | "volume") {
                 continue;
             }
-            let st = self.triggers.entry(name.clone()).or_default();
-            if now_ms < st.cooldown_until {
-                // Keep baselines updated even during cooldown.
-                update_baseline(st, kind, sys);
-                continue;
-            }
-            let mut amplitude: Option<f32> = None;
-            let mut cooldown_ms = val_i64(rc, "cooldown_ms", default_cooldown(kind)).clamp(100, 60000);
+            let wcfg = widget_config(cfg, kind).cloned().unwrap_or(Value::Null);
+            let acfg = wcfg.get("alert").cloned().unwrap_or(Value::Null);
+            let ac = Some(&acfg);
+            let st = self.triggers.entry(kind.to_string()).or_default();
+            let mut is_danger = false;
+            let mut emit = false;
+            let mut cooldown_ms = val_i64(ac, "cooldown_ms", default_cooldown(kind)).clamp(100, 60000);
             match kind {
                 "cpu" | "memory" | "temperature" => {
                     let (available, value) = match kind {
@@ -312,22 +258,31 @@ impl BarModel {
                         _ => (sys.temperature_available, sys.temperature_c),
                     };
                     if available {
-                        let delta = val_f32(rc, "delta", default_delta(kind)).max(0.1);
-                        let high_th = val_f32(rc, "high", default_high(kind));
-                        if !st.initialized {
-                            st.baseline = Some(value);
-                            st.last_scalar = Some(value);
-                            st.initialized = true;
-                        } else {
-                            let base = st.baseline.unwrap_or(value);
-                            let jump = value - base;
-                            let crossed_high = value >= high_th
-                                && st.last_scalar.map(|l| l < high_th).unwrap_or(false);
-                            if jump >= delta || crossed_high {
-                                let ratio = (jump / delta).clamp(0.0, 2.0).max(if crossed_high { 1.0 } else { 0.0 });
-                                amplitude = Some((0.55 + 0.25 * ratio).clamp(0.45, 1.0));
+                        let high_th = val_f32(ac, "high", default_high(kind));
+                        let delta = val_f32(ac, "delta", default_delta(kind)).max(0.1);
+                        is_danger = value >= high_th;
+                        if now_ms >= st.cooldown_until {
+                            if !st.initialized {
+                                st.baseline = Some(value);
+                                st.last_scalar = Some(value);
+                                st.initialized = true;
+                            } else {
+                                let base = st.baseline.unwrap_or(value);
+                                let jump = value - base;
+                                let crossed_high = value >= high_th
+                                    && st.last_scalar.map(|l| l < high_th).unwrap_or(false);
+                                if jump >= delta || crossed_high {
+                                    emit = true;
+                                }
+                                st.baseline = Some(base * 0.85 + value * 0.15);
+                                st.last_scalar = Some(value);
                             }
-                            st.baseline = Some(base * 0.85 + value * 0.15);
+                        } else {
+                            st.baseline = Some(
+                                st.baseline
+                                    .map(|b| b * 0.85 + value * 0.15)
+                                    .unwrap_or(value),
+                            );
                             st.last_scalar = Some(value);
                         }
                     }
@@ -336,21 +291,24 @@ impl BarModel {
                     if sys.battery_available {
                         let status = sys.battery_status.to_ascii_lowercase();
                         let charging = status.contains("charging") || status.contains("full");
-                        let low_th = val_f32(rc, "low", 15.0);
-                        if !st.initialized {
-                            st.last_bool = Some(charging);
-                            st.last_scalar = Some(sys.battery_percent);
-                            st.initialized = true;
-                        } else {
-                            let changed = st.last_bool.map(|b| b != charging).unwrap_or(false);
-                            let crossed_low = sys.battery_percent <= low_th
-                                && st.last_scalar.map(|p| p > low_th).unwrap_or(false);
-                            if changed || crossed_low {
-                                amplitude = Some(0.8);
-                                cooldown_ms = cooldown_ms.max(1500);
+                        let low_th = val_f32(ac, "low", 15.0);
+                        is_danger = sys.battery_percent <= low_th;
+                        if now_ms >= st.cooldown_until {
+                            if !st.initialized {
+                                st.last_bool = Some(charging);
+                                st.last_scalar = Some(sys.battery_percent);
+                                st.initialized = true;
+                            } else {
+                                let changed = st.last_bool.map(|b| b != charging).unwrap_or(false);
+                                let crossed_low = sys.battery_percent <= low_th
+                                    && st.last_scalar.map(|p| p > low_th).unwrap_or(false);
+                                if changed || crossed_low {
+                                    emit = true;
+                                    cooldown_ms = cooldown_ms.max(1500);
+                                }
+                                st.last_bool = Some(charging);
+                                st.last_scalar = Some(sys.battery_percent);
                             }
-                            st.last_bool = Some(charging);
-                            st.last_scalar = Some(sys.battery_percent);
                         }
                     }
                 }
@@ -358,51 +316,117 @@ impl BarModel {
                     if sys.network_available {
                         let connected = sys.network_connected;
                         let kind_str = format!("{}:{}", sys.network_kind, sys.network_interface);
-                        if !st.initialized {
-                            st.last_bool = Some(connected);
-                            st.last_kind = Some(kind_str);
-                            st.initialized = true;
-                        } else {
-                            let changed = st.last_bool.map(|b| b != connected).unwrap_or(false)
-                                || st.last_kind.as_deref() != Some(kind_str.as_str());
-                            let rate_th = val_f32(rc, "rate_threshold", 0.0);
-                            let rate_hit = rate_th > 0.0
-                                && (sys.network_rx_bps + sys.network_tx_bps) >= rate_th as f64;
-                            if changed || rate_hit {
-                                amplitude = Some(0.75);
+                        is_danger = !connected;
+                        if now_ms >= st.cooldown_until {
+                            if !st.initialized {
+                                st.last_bool = Some(connected);
+                                st.last_kind = Some(kind_str);
+                                st.initialized = true;
+                            } else {
+                                let changed = st.last_bool.map(|b| b != connected).unwrap_or(false)
+                                    || st.last_kind.as_deref() != Some(kind_str.as_str());
+                                if changed {
+                                    emit = true;
+                                }
+                                st.last_bool = Some(connected);
+                                st.last_kind = Some(kind_str);
                             }
-                            st.last_bool = Some(connected);
-                            st.last_kind = Some(kind_str);
                         }
                     }
                 }
                 "volume" => {
                     if sys.volume_available {
                         let pct = sys.volume_percent + if sys.volume_muted { 1000.0 } else { 0.0 };
-                        if !st.initialized {
-                            st.last_scalar = Some(pct);
-                            st.initialized = true;
-                        } else {
-                            let prev = st.last_scalar.unwrap_or(pct);
-                            if (pct - prev).abs() >= 2.0 {
-                                let d = ((pct - prev).abs() / 12.0).clamp(0.45, 1.0);
-                                amplitude = Some(d);
-                                cooldown_ms = cooldown_ms.min(350);
+                        if now_ms >= st.cooldown_until {
+                            if !st.initialized {
                                 st.last_scalar = Some(pct);
+                                st.initialized = true;
+                            } else {
+                                let prev = st.last_scalar.unwrap_or(pct);
+                                if (pct - prev).abs() >= 2.0 {
+                                    emit = true;
+                                    cooldown_ms = cooldown_ms.min(350);
+                                    st.last_scalar = Some(pct);
+                                }
                             }
                         }
                     }
                 }
                 _ => {}
             }
-            if let Some(amp) = amplitude {
-                let bounds = self.bounds.get(&name).copied();
-                if let Some(src) = make_source(cfg, &rcfg, kind, x, now_ms, amp, bounds) {
-                    self.ripple.push(src);
-                }
+            self.colors.insert(
+                kind.to_string(),
+                if is_danger { Some(danger) } else { None },
+            );
+            if emit {
                 st.cooldown_until = now_ms + cooldown_ms;
+                if let Some(text) = self.widget_text(kind) {
+                    let alert_color = if is_danger {
+                        danger
+                    } else {
+                        cfg.bar.text_color
+                    };
+                    self.trigger_alert(cfg, text, alert_color, now_ms);
+                }
             }
         }
+    }
+
+    pub fn trigger_alert_name(
+        &mut self,
+        cfg: &OsdConfig,
+        name: &str,
+        now_ms: i64,
+    ) -> bool {
+        let lower = name.trim().to_ascii_lowercase();
+        let name: &str = match lower.as_str() {
+            "temp" => "temperature",
+            "mem" | "ram" => "memory",
+            "bat" => "battery",
+            "net" | "wifi" => "network",
+            "vol" => "volume",
+            other => other,
+        };
+        let Some(text) = self.widget_text(name) else {
+            return false;
+        };
+        let color = self
+            .colors
+            .get(name)
+            .and_then(|c| *c)
+            .unwrap_or(cfg.center_alert.danger_color);
+        self.alert_cooldown_until = 0;
+        self.trigger_alert(cfg, text, color, now_ms)
+    }
+
+    fn widget_text(&self, name: &str) -> Option<String> {
+        for w in self.islands.iter().flatten() {
+            let n = w.name().split(':').next().unwrap_or("");
+            if n == name {
+                if let Some(t) = w.display_text() {
+                    if !t.trim().is_empty() {
+                        return Some(t);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn trigger_alert(&mut self, cfg: &OsdConfig, text: String, color: Rgba, now_ms: i64) -> bool {
+        if !cfg.center_alert.enabled || text.trim().is_empty() {
+            return false;
+        }
+        if now_ms < self.alert_cooldown_until {
+            return false;
+        }
+        self.alert = Some(CenterAlert {
+            text,
+            color,
+            start_ms: now_ms,
+        });
+        self.alert_cooldown_until = now_ms + cfg.center_alert.cooldown_ms.max(0);
+        true
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -415,7 +439,6 @@ impl BarModel {
         icons: &mut IconStore,
         text: &mut TextEngine,
         now_ms: i64,
-        global_body_x: f32,
         body_x: f32,
         body_y: f32,
     ) {
@@ -423,60 +446,188 @@ impl BarModel {
         let Some(layout) = self.layouts[side].clone() else {
             return;
         };
-        let spad = cfg.px(cfg.bar.shadow_pad);
-        let bx = body_x;
-        let by = body_y;
+        let radius = cfg.px(cfg.bar.radius);
+        if side == SIDE_CENTER {
+            self.render_center(
+                canvas, cfg, state, icons, text, now_ms, body_x, body_y, &layout, radius,
+            );
+            return;
+        }
         let bw = layout.body_w;
         let bh = layout.body_h;
-        let radius = cfg.px(cfg.bar.radius).min(bw / 2.0).min(bh / 2.0);
-        draw_island_base(canvas, cfg, bx, by, bw, bh, radius);
-        if !self.ripple.is_empty() {
-            self.ripple.draw_island(
-                canvas,
-                &cfg.bar.ripple,
-                bx,
-                by,
-                bw,
-                bh,
-                radius,
-                global_body_x,
-                now_ms,
-                cfg.bar.opacity,
-                cfg.px(cfg.bar.edge_feather),
-                cfg.bar.edge_min_alpha,
-            );
-        }
-        let _ = spad;
+        let radius = radius.min(bw / 2.0).min(bh / 2.0);
+        draw_island_base(canvas, cfg, body_x, body_y, bw, bh, radius);
         let border_w = cfg.px(cfg.bar.border_width);
         if border_w > 0.0 {
             canvas.stroke_round_rect(
-                bx + border_w / 2.0,
-                by + border_w / 2.0,
+                body_x + border_w / 2.0,
+                body_y + border_w / 2.0,
                 (bw - border_w).max(1.0),
-                (bh - border_w).max(1.0),
+                (bh - border_w).max(0.0).max(1.0),
                 (radius - border_w / 2.0).max(0.0),
                 cfg.bar.border.with_alpha(cfg.bar.border.a * cfg.bar.opacity),
                 border_w,
             );
         }
-        {
-            let mut denv = DrawEnv {
-                cfg,
-                state,
-                icons,
-                text,
-                now_ms,
-            };
-            for (idx, (_, rect)) in layout.widgets.iter().enumerate() {
-                if let Some(w) = self.islands[side].get_mut(idx) {
-                    w.draw(
-                        &mut denv,
-                        canvas,
-                        Rect::new(bx + rect.x, by + rect.y, rect.w, rect.h),
-                    );
-                }
+        let mut denv = DrawEnv {
+            cfg,
+            state,
+            icons,
+            text,
+            now_ms,
+        };
+        for (idx, (name, rect)) in layout.widgets.iter().enumerate() {
+            if let Some(w) = self.islands[side].get_mut(idx) {
+                let c = self.colors.get(name.split(':').next().unwrap_or(name)).copied().flatten();
+                w.set_state_color(c);
+                w.draw(
+                    &mut denv,
+                    canvas,
+                    Rect::new(body_x + rect.x, body_y + rect.y, rect.w, rect.h),
+                );
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_center(
+        &mut self,
+        canvas: &mut Canvas,
+        cfg: &OsdConfig,
+        state: &RuntimeState,
+        icons: &mut IconStore,
+        text: &mut TextEngine,
+        now_ms: i64,
+        body_x: f32,
+        body_y: f32,
+        layout: &SideLayout,
+        radius: f32,
+    ) {
+        let ca = &cfg.center_alert;
+        let body_h = layout.body_h;
+        let extra_h = self.center_extra_h;
+        let center_x = body_x + self.center_span_w * 0.5;
+        let center_y = body_y + (body_h + extra_h) * 0.5;
+        let normal_w = layout.body_w;
+        let mut target_text: Option<(String, Rgba, f32)> = None;
+        if let Some(alert) = &self.alert {
+            let elapsed = (now_ms - alert.start_ms).max(0);
+            let exp = if ca.expand_ms > 0 {
+                (elapsed as f32 / ca.expand_ms as f32).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let col = if elapsed > ca.expand_ms + ca.hold_ms && ca.collapse_ms > 0 {
+                ((elapsed - ca.expand_ms - ca.hold_ms) as f32 / ca.collapse_ms as f32)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let ease_out = 1.0 - (1.0 - exp) * (1.0 - exp);
+            let ease_in = col * col * (3.0 - 2.0 * col);
+            let open = (ease_out * (1.0 - ease_in)).clamp(0.0, 1.0);
+            if open > 0.001 {
+                target_text = Some((alert.text.clone(), alert.color, open));
+            }
+        }
+        let (pill_w, pill_h) = if let Some((t, _, o)) = &target_text {
+            let size = cfg.px(cfg.bar.font_size);
+            let (tw, _) = text.measure(t, size, WEIGHT_SEMIBOLD, &cfg.font_family, None);
+            let target_w = (tw + 2.0 * cfg.px(ca.padding_x))
+                .max(normal_w + cfg.px(16.0))
+                .min(cfg.px(ca.max_width).max(normal_w));
+            (
+                normal_w + (target_w - normal_w) * o,
+                body_h + extra_h * o,
+            )
+        } else {
+            (normal_w, body_h)
+        };
+        let pill_x = center_x - pill_w * 0.5;
+        let pill_y = center_y - pill_h * 0.5;
+        let r = radius.min(pill_w / 2.0).min(pill_h / 2.0);
+        draw_island_base(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
+        let border_w = cfg.px(cfg.bar.border_width);
+        if border_w > 0.0 {
+            canvas.stroke_round_rect(
+                pill_x + border_w / 2.0,
+                pill_y + border_w / 2.0,
+                (pill_w - border_w).max(1.0),
+                (pill_h - border_w).max(1.0),
+                (r - border_w / 2.0).max(0.0),
+                cfg.bar.border.with_alpha(cfg.bar.border.a * cfg.bar.opacity),
+                border_w,
+            );
+        }
+        if let Some((alert_text, alert_color, open)) = target_text {
+            let size = cfg.px(cfg.bar.font_size);
+            let (tw, th) = text.measure(&alert_text, size, WEIGHT_SEMIBOLD, &cfg.font_family, None);
+            let mut color = alert_color;
+            color.a *= open;
+            text.draw(
+                canvas,
+                &alert_text,
+                center_x - tw * 0.5,
+                center_y - th * 0.5,
+                size,
+                WEIGHT_SEMIBOLD,
+                &cfg.font_family,
+                color,
+                None,
+            );
+            return;
+        }
+        let clock_w = layout.body_w.min(pill_w);
+        let origin_x = center_x - clock_w * 0.5;
+        let origin_y = center_y - body_h * 0.5;
+        let mut denv = DrawEnv {
+            cfg,
+            state,
+            icons,
+            text,
+            now_ms,
+        };
+        for (idx, (name, rect)) in layout.widgets.iter().enumerate() {
+            if let Some(w) = self.islands[SIDE_CENTER].get_mut(idx) {
+                let c = self.colors.get(name.split(':').next().unwrap_or(name)).copied().flatten();
+                w.set_state_color(c);
+                w.draw(
+                    &mut denv,
+                    canvas,
+                    Rect::new(origin_x + rect.x, origin_y + rect.y, rect.w, rect.h),
+                );
+            }
+        }
+    }
+}
+
+fn default_delta(kind: &str) -> f32 {
+    match kind {
+        "cpu" => 22.0,
+        "memory" => 6.0,
+        "temperature" => 6.0,
+        _ => 10.0,
+    }
+}
+
+fn default_high(kind: &str) -> f32 {
+    match kind {
+        "cpu" => 78.0,
+        "memory" => 88.0,
+        "temperature" => 82.0,
+        _ => 90.0,
+    }
+}
+
+fn default_cooldown(kind: &str) -> i64 {
+    match kind {
+        "cpu" => 4500,
+        "memory" => 7000,
+        "temperature" => 6000,
+        "battery" => 2500,
+        "network" => 2000,
+        "volume" => 450,
+        _ => 3000,
     }
 }
 
@@ -497,9 +648,6 @@ fn smoothstep01(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Pixel-level island base: soft shadow + edge-feathered translucent background
-/// + optional top-edge meniscus ("notch" / surface-tension attachment) that only
-/// affects the island's edge mask; widget content is drawn separately on top.
 fn draw_island_base(
     canvas: &mut Canvas,
     cfg: &OsdConfig,
@@ -532,8 +680,6 @@ fn draw_island_base(
     let data = canvas.pixmap.data_mut();
     for py in 0..ph {
         let ly = (py as f32 + 0.5) / scale;
-        // Top-edge meniscus: only when the island crosses the top screen edge
-        // (local y=0). Symmetric left/right flare, no gravity droop.
         let extra = if men_on && by < 0.0 && men_h > 0.0 && ly >= 0.0 && ly < men_h {
             let t = 1.0 - ly / men_h;
             men_s * t * t
@@ -557,7 +703,6 @@ fn draw_island_base(
                 continue;
             }
             let idx = ((py as u32 * pw as u32) + px as u32) as usize * 4;
-            // Premultiplied RGBA. Shadow is black, background is bg color.
             let r = bg.r * a_bg;
             let g = bg.g * a_bg;
             let b = bg.b * a_bg;
@@ -566,168 +711,5 @@ fn draw_island_base(
             data[idx + 2] = (b * 255.0).round().clamp(0.0, 255.0) as u8;
             data[idx + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
         }
-    }
-}
-
-fn update_baseline(st: &mut TriggerState, kind: &str, sys: &osd_core::SystemInfo) {
-    match kind {
-        "cpu" if sys.cpu_available => {
-            let v = sys.cpu_percent;
-            st.baseline = Some(st.baseline.map(|b| b * 0.85 + v * 0.15).unwrap_or(v));
-            st.last_scalar = Some(v);
-            st.initialized = true;
-        }
-        "memory" if sys.memory_available => {
-            let v = sys.memory_percent;
-            st.baseline = Some(st.baseline.map(|b| b * 0.85 + v * 0.15).unwrap_or(v));
-            st.last_scalar = Some(v);
-            st.initialized = true;
-        }
-        "temperature" if sys.temperature_available => {
-            let v = sys.temperature_c;
-            st.baseline = Some(st.baseline.map(|b| b * 0.85 + v * 0.15).unwrap_or(v));
-            st.last_scalar = Some(v);
-            st.initialized = true;
-        }
-        "battery" if sys.battery_available => {
-            let status = sys.battery_status.to_ascii_lowercase();
-            st.last_bool = Some(status.contains("charging") || status.contains("full"));
-            st.last_scalar = Some(sys.battery_percent);
-            st.initialized = true;
-        }
-        "network" if sys.network_available => {
-            st.last_bool = Some(sys.network_connected);
-            st.last_kind = Some(format!("{}:{}", sys.network_kind, sys.network_interface));
-            st.initialized = true;
-        }
-        "volume" if sys.volume_available => {
-            st.last_scalar = Some(sys.volume_percent + if sys.volume_muted { 1000.0 } else { 0.0 });
-            st.initialized = true;
-        }
-        _ => {}
-    }
-}
-
-fn make_source(
-    cfg: &OsdConfig,
-    rcfg: &Value,
-    kind: &str,
-    x: f32,
-    now_ms: i64,
-    amplitude: f32,
-    bounds: Option<(f32, f32)>,
-) -> Option<RippleSource> {
-    let rc = Some(rcfg);
-    if !val_bool(rc, "enabled", true) {
-        return None;
-    }
-    let (def_low, def_high) = default_colors(kind);
-    let low = rcfg
-        .get("color_low")
-        .or_else(|| rcfg.get("color"))
-        .and_then(|v| v.as_str())
-        .and_then(parse_color)
-        .unwrap_or(def_low);
-    let high = rcfg
-        .get("color_high")
-        .and_then(|v| v.as_str())
-        .and_then(parse_color)
-        .unwrap_or(def_high);
-    let mut src = RippleSource::new(
-        x,
-        now_ms,
-        low,
-        high,
-        amplitude.clamp(0.05, 2.0),
-        &cfg.bar.ripple,
-    );
-    let speed_scale = val_f32(rc, "speed_scale", 1.0).clamp(0.2, 4.0);
-    let wavelength_scale = val_f32(rc, "wavelength_scale", 1.0).clamp(0.2, 4.0);
-    let decay_scale = val_f32(rc, "decay_scale", 1.0).clamp(0.2, 4.0);
-    src.speed = val_f32(rc, "speed", src.speed).clamp(1.0, 4096.0) * speed_scale;
-    src.wavelength = val_f32(
-        rc,
-        "wavelength",
-        val_f32(rc, "initial_wavelength", src.wavelength),
-    )
-    .clamp(2.0, 512.0)
-        * wavelength_scale;
-    src.frequency = val_f32(rc, "frequency", src.frequency).clamp(0.05, 60.0);
-    src.decay_ms = val_f32(rc, "decay_ms", src.decay_ms).clamp(50.0, 30000.0) * decay_scale;
-    src.space_decay = val_f32(rc, "space_decay", src.space_decay).clamp(8.0, 4096.0);
-    src.duration_ms = val_f32(rc, "duration_ms", src.duration_ms).clamp(100.0, 60000.0);
-    src.stop_fade_ms =
-        val_f32(rc, "stop_fade_ms", src.stop_fade_ms).clamp(20.0, 15000.0);
-    src.wavelength_time_growth =
-        val_f32(rc, "wavelength_time_growth", src.wavelength_time_growth).clamp(0.0, 16.0);
-    src.wavelength_space_growth =
-        val_f32(rc, "wavelength_space_growth", src.wavelength_space_growth).clamp(0.0, 1.0);
-    let wmin = val_f32(
-        rc,
-        "wavelength_min_nm",
-        val_f32(rc, "spectrum_min_nm", src.spectrum_min_nm),
-    );
-    let wmax = val_f32(
-        rc,
-        "wavelength_max_nm",
-        val_f32(rc, "spectrum_max_nm", src.spectrum_max_nm),
-    );
-    let wmin = wmin.clamp(380.0, 750.0);
-    let wmax = wmax.clamp(380.0, 780.0);
-    if wmax >= wmin + 20.0 {
-        src.spectrum_min_nm = wmin;
-        src.spectrum_max_nm = wmax;
-    }
-    src.propagate = val_bool(rc, "cross_islands", src.propagate);
-    if let Some((minx, maxx)) = bounds {
-        src.origin_min_x = minx;
-        src.origin_max_x = maxx;
-    }
-    Some(src)
-}
-
-fn default_colors(kind: &str) -> (Rgba, Rgba) {
-    let pair = match kind {
-        "network" => ("#3f8cff", "#a9dcff"),
-        "volume" => ("#a56bff", "#ead2ff"),
-        "battery" => ("#39b86a", "#b9f7c4"),
-        "temperature" => ("#ff7a3d", "#ffd39a"),
-        "cpu" => ("#24b6d8", "#b8f3ff"),
-        "memory" => ("#8a6cff", "#e2d5ff"),
-        _ => ("#7fa7d9", "#d8e8ff"),
-    };
-    (
-        parse_color(pair.0).unwrap_or(Rgba::new(0.5, 0.7, 1.0, 1.0)),
-        parse_color(pair.1).unwrap_or(Rgba::new(1.0, 1.0, 1.0, 1.0)),
-    )
-}
-
-fn default_delta(kind: &str) -> f32 {
-    match kind {
-        "cpu" => 22.0,
-        "memory" => 6.0,
-        "temperature" => 6.0,
-        _ => 10.0,
-    }
-}
-
-fn default_high(kind: &str) -> f32 {
-    match kind {
-        "cpu" => 78.0,
-        "memory" => 88.0,
-        "temperature" => 82.0,
-        _ => 90.0,
-    }
-}
-
-fn default_cooldown(kind: &str) -> i64 {
-    match kind {
-        "cpu" => 4500,
-        "memory" => 7000,
-        "temperature" => 6000,
-        "battery" => 2500,
-        "network" => 2000,
-        "volume" => 450,
-        _ => 3000,
     }
 }

@@ -9,6 +9,7 @@ pub struct ClockWidget {
     format: String,
     font_size: f32,
     text_color: Option<Rgba>,
+    state_color: Option<Rgba>,
     text: String,
     revision: u64,
     seconds: bool,
@@ -20,6 +21,7 @@ impl ClockWidget {
             format: "%H:%M".into(),
             font_size: 12.0,
             text_color: None,
+            state_color: None,
             text: String::new(),
             revision: 1,
             seconds: false,
@@ -89,6 +91,7 @@ impl Widget for ClockWidget {
             .or_else(|| cfg.get("color"))
             .and_then(|v| v.as_str())
             .and_then(parse_color);
+        self.state_color = None;
         self.update_text();
     }
 
@@ -103,7 +106,7 @@ impl Widget for ClockWidget {
 
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let size = self.size(env.cfg);
-        let color = self.text_color.unwrap_or(env.cfg.bar.text_color);
+        let color = self.state_color.or(self.text_color).unwrap_or(env.cfg.bar.text_color);
         let (_, th) = env.text.measure(
             &self.text,
             size,
@@ -139,4 +142,13 @@ impl Widget for ClockWidget {
             Some(1000)
         }
     }
+    fn set_state_color(&mut self, color: Option<osd_core::Rgba>) {
+        self.state_color = color;
+    }
+
+    fn display_text(&self) -> Option<String> {
+        let t = self.text.clone();
+        if t.is_empty() { None } else { Some(t) }
+    }
+
 }

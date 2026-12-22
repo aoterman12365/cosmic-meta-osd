@@ -10,6 +10,7 @@ pub struct VolumeWidget {
     unavailable_label: String,
     font_size: f32,
     text_color: Option<Rgba>,
+    state_color: Option<Rgba>,
     text: String,
 }
 
@@ -22,6 +23,7 @@ impl VolumeWidget {
             unavailable_label: "--".into(),
             font_size: 12.0,
             text_color: None,
+            state_color: None,
             text: "--".into(),
         }
     }
@@ -67,6 +69,7 @@ impl Widget for VolumeWidget {
             .or_else(|| cfg.get("color"))
             .and_then(|v| v.as_str())
             .and_then(parse_color);
+        self.state_color = None;
     }
 
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size> {
@@ -80,7 +83,7 @@ impl Widget for VolumeWidget {
 
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let size = self.size(env.cfg);
-        let color = self.text_color.unwrap_or(env.cfg.bar.text_color);
+        let color = self.state_color.or(self.text_color).unwrap_or(env.cfg.bar.text_color);
         let (_, th) = env.text.measure(
             &self.text,
             size,
@@ -100,4 +103,13 @@ impl Widget for VolumeWidget {
             None,
         );
     }
+    fn set_state_color(&mut self, color: Option<osd_core::Rgba>) {
+        self.state_color = color;
+    }
+
+    fn display_text(&self) -> Option<String> {
+        let t = self.text.clone();
+        if t.is_empty() { None } else { Some(t) }
+    }
+
 }

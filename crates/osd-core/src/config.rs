@@ -111,49 +111,6 @@ impl Default for HotEdgeConfig {
 }
 
 
-#[derive(Clone, Debug)]
-pub struct BarRippleConfig {
-    pub enabled: bool,
-    pub max_height: f32,
-    pub speed: f32,
-    pub initial_wavelength: f32,
-    pub wavelength_time_growth: f32,
-    pub wavelength_space_growth: f32,
-    pub decay_ms: f32,
-    pub space_decay: f32,
-    pub duration_ms: f32,
-    pub stop_fade_ms: f32,
-    pub opacity: f32,
-    pub fps: u32,
-    pub frequency: f32,
-    pub wavelength_min_nm: f32,
-    pub wavelength_max_nm: f32,
-    pub cross_islands: bool,
-}
-
-impl Default for BarRippleConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            max_height: 15.0,
-            speed: 230.0,
-            initial_wavelength: 34.0,
-            wavelength_time_growth: 0.70,
-            wavelength_space_growth: 0.008,
-            decay_ms: 1500.0,
-            space_decay: 650.0,
-            duration_ms: 4500.0,
-            stop_fade_ms: 1200.0,
-            opacity: 0.55,
-            fps: 30,
-            frequency: 6.8,
-            wavelength_min_nm: 410.0,
-            wavelength_max_nm: 690.0,
-            cross_islands: true,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum BarAnchorX {
     Center,
@@ -165,6 +122,37 @@ pub enum BarAnchorX {
 impl Default for BarAnchorX {
     fn default() -> Self {
         Self::Center
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CenterAlertConfig {
+    pub enabled: bool,
+    pub expand_ms: i64,
+    pub hold_ms: i64,
+    pub collapse_ms: i64,
+    pub max_width: f32,
+    pub padding_x: f32,
+    pub height_extra: f32,
+    pub clock_fade_ms: i64,
+    pub cooldown_ms: i64,
+    pub danger_color: Rgba,
+}
+
+impl Default for CenterAlertConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            expand_ms: 200,
+            hold_ms: 850,
+            collapse_ms: 260,
+            max_width: 230.0,
+            padding_x: 14.0,
+            height_extra: 4.0,
+            clock_fade_ms: 120,
+            cooldown_ms: 500,
+            danger_color: Rgba::new(0xff as f32 / 255.0, 0x6b as f32 / 255.0, 0x6b as f32 / 255.0, 1.0),
+        }
     }
 }
 
@@ -199,7 +187,6 @@ pub struct BarConfig {
     pub left: Vec<String>,
     pub center: Vec<String>,
     pub right: Vec<String>,
-    pub ripple: BarRippleConfig,
 }
 
 impl Default for BarConfig {
@@ -234,7 +221,6 @@ impl Default for BarConfig {
             left: vec!["cpu".into(), "memory".into(), "temperature".into()],
             center: vec!["clock".into()],
             right: vec!["volume".into(), "network".into(), "battery".into()],
-            ripple: BarRippleConfig::default(),
         }
     }
 }
@@ -268,6 +254,7 @@ pub struct OsdConfig {
     pub widgets: serde_json::Map<String, Value>,
     pub hot_edge: HotEdgeConfig,
     pub bar: BarConfig,
+    pub center_alert: CenterAlertConfig,
     pub osd_anchor: OsdAnchor,
 }
 
@@ -303,6 +290,7 @@ impl Default for OsdConfig {
             widgets: serde_json::Map::new(),
             hot_edge: HotEdgeConfig::default(),
             bar: BarConfig::default(),
+            center_alert: CenterAlertConfig::default(),
             osd_anchor: OsdAnchor::Legacy,
         }
     }
@@ -533,6 +521,21 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.hot_edge.hide_delay_ms = val_i64(he, "hide_delay_ms", c.hot_edge.hide_delay_ms).clamp(0, 5000);
     }
 
+    if let Some(ca) = root.get("center_alert").filter(|v| v.is_object()) {
+        let ca_opt = Some(ca);
+        c.center_alert.enabled = val_bool(ca_opt, "enabled", c.center_alert.enabled);
+        c.center_alert.expand_ms = val_i64(ca_opt, "expand_duration_ms", c.center_alert.expand_ms);
+        c.center_alert.hold_ms = val_i64(ca_opt, "hold_ms", c.center_alert.hold_ms);
+        c.center_alert.collapse_ms = val_i64(ca_opt, "collapse_duration_ms", c.center_alert.collapse_ms);
+        c.center_alert.max_width = val_f32(ca_opt, "max_width", c.center_alert.max_width);
+        c.center_alert.padding_x = val_f32(ca_opt, "padding_x", c.center_alert.padding_x);
+        c.center_alert.height_extra = val_f32(ca_opt, "height_extra", c.center_alert.height_extra);
+        c.center_alert.clock_fade_ms = val_i64(ca_opt, "clock_fade_ms", c.center_alert.clock_fade_ms);
+        c.center_alert.cooldown_ms = val_i64(ca_opt, "cooldown_ms", c.center_alert.cooldown_ms);
+        if let Some(s) = ca.get("danger_color").and_then(|v| v.as_str()).and_then(parse_color) {
+            c.center_alert.danger_color = s;
+        }
+    }
     if let Some(bar) = root.get("bar").filter(|v| v.is_object()) {
         let b = Some(bar);
         c.bar.enabled = val_bool(b, "enabled", c.bar.enabled);
@@ -597,35 +600,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
         parse_slots("left", &mut c.bar.left);
         parse_slots("center", &mut c.bar.center);
         parse_slots("right", &mut c.bar.right);
-        if let Some(r) = bar.get("ripple").filter(|v| v.is_object()) {
-            let r = Some(r);
-            c.bar.ripple.enabled = val_bool(r, "enabled", c.bar.ripple.enabled);
-            c.bar.ripple.max_height = val_f32(r, "max_height", c.bar.ripple.max_height);
-            c.bar.ripple.speed = val_f32(r, "speed", c.bar.ripple.speed);
-            c.bar.ripple.initial_wavelength = val_f32(r, "initial_wavelength", c.bar.ripple.initial_wavelength);
-            c.bar.ripple.wavelength_time_growth = val_f32(r, "wavelength_time_growth", c.bar.ripple.wavelength_time_growth);
-            c.bar.ripple.wavelength_space_growth = val_f32(r, "wavelength_space_growth", c.bar.ripple.wavelength_space_growth);
-            c.bar.ripple.decay_ms = val_f32(r, "decay_ms", c.bar.ripple.decay_ms);
-            c.bar.ripple.space_decay = val_f32(r, "space_decay", c.bar.ripple.space_decay);
-            c.bar.ripple.duration_ms = val_f32(r, "duration_ms", c.bar.ripple.duration_ms);
-            c.bar.ripple.stop_fade_ms = val_f32(r, "stop_fade_ms", c.bar.ripple.stop_fade_ms);
-            c.bar.ripple.opacity = val_f32(r, "opacity", c.bar.ripple.opacity);
-            c.bar.ripple.fps = val_i64(r, "fps", c.bar.ripple.fps as i64) as u32;
-            c.bar.ripple.frequency = val_f32(r, "frequency", c.bar.ripple.frequency);
-            let wmin = val_f32(
-                r,
-                "wavelength_min_nm",
-                val_f32(r, "spectrum_min_nm", c.bar.ripple.wavelength_min_nm),
-            );
-            let wmax = val_f32(
-                r,
-                "wavelength_max_nm",
-                val_f32(r, "spectrum_max_nm", c.bar.ripple.wavelength_max_nm),
-            );
-            c.bar.ripple.wavelength_min_nm = wmin;
-            c.bar.ripple.wavelength_max_nm = wmax;
-            c.bar.ripple.cross_islands = val_bool(r, "cross_islands", c.bar.ripple.cross_islands);
-        }
+
     }
 
     // Clamp to sensible ranges (same policy as the C frontend).
@@ -650,6 +625,14 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.minimized_opacity = c.minimized_opacity.clamp(0.0, 1.0);
     c.meta_hide_delay_ms = c.meta_hide_delay_ms.clamp(0, 2000);
     // bar clamps
+    c.center_alert.expand_ms = c.center_alert.expand_ms.clamp(0, 5000);
+    c.center_alert.hold_ms = c.center_alert.hold_ms.clamp(0, 20000);
+    c.center_alert.collapse_ms = c.center_alert.collapse_ms.clamp(0, 5000);
+    c.center_alert.max_width = c.center_alert.max_width.clamp(40.0, 1024.0);
+    c.center_alert.padding_x = c.center_alert.padding_x.clamp(0.0, 128.0);
+    c.center_alert.height_extra = c.center_alert.height_extra.clamp(0.0, 64.0);
+    c.center_alert.clock_fade_ms = c.center_alert.clock_fade_ms.clamp(0, 2000);
+    c.center_alert.cooldown_ms = c.center_alert.cooldown_ms.clamp(0, 10000);
     c.bar.anchor_y = c.bar.anchor_y.clamp(-1024.0, 4096.0);
     match &mut c.osd_anchor {
         OsdAnchor::Absolute { x, y } => {
@@ -684,24 +667,6 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.click_radius = c.bar.click_radius.clamp(4.0, 64.0);
     c.bar.dot_opacity = c.bar.dot_opacity.clamp(0.0, 1.0);
     c.bar.font_size = c.bar.font_size.clamp(4.0, 48.0);
-    c.bar.ripple.max_height = c.bar.ripple.max_height.clamp(0.0, 64.0);
-    c.bar.ripple.speed = c.bar.ripple.speed.clamp(1.0, 4096.0);
-    c.bar.ripple.initial_wavelength = c.bar.ripple.initial_wavelength.clamp(2.0, 512.0);
-    c.bar.ripple.wavelength_time_growth = c.bar.ripple.wavelength_time_growth.clamp(0.0, 16.0);
-    c.bar.ripple.wavelength_space_growth = c.bar.ripple.wavelength_space_growth.clamp(0.0, 1.0);
-    c.bar.ripple.decay_ms = c.bar.ripple.decay_ms.clamp(50.0, 30000.0);
-    c.bar.ripple.space_decay = c.bar.ripple.space_decay.clamp(8.0, 4096.0);
-    c.bar.ripple.duration_ms = c.bar.ripple.duration_ms.clamp(100.0, 60000.0);
-    c.bar.ripple.stop_fade_ms = c.bar.ripple.stop_fade_ms.clamp(20.0, 15000.0);
-    c.bar.ripple.opacity = c.bar.ripple.opacity.clamp(0.0, 1.0);
-    c.bar.ripple.fps = c.bar.ripple.fps.clamp(5, 60);
-    c.bar.ripple.frequency = c.bar.ripple.frequency.clamp(0.05, 60.0);
-    c.bar.ripple.wavelength_min_nm = c.bar.ripple.wavelength_min_nm.clamp(380.0, 750.0);
-    c.bar.ripple.wavelength_max_nm = c.bar.ripple.wavelength_max_nm.clamp(380.0, 780.0);
-    if c.bar.ripple.wavelength_max_nm < c.bar.ripple.wavelength_min_nm + 20.0 {
-        c.bar.ripple.wavelength_max_nm = (c.bar.ripple.wavelength_min_nm + 20.0).min(780.0);
-        c.bar.ripple.wavelength_min_nm = (c.bar.ripple.wavelength_max_nm - 20.0).max(380.0);
-    }
     if c.position.is_empty() {
         c.position = "top-center".into();
     }

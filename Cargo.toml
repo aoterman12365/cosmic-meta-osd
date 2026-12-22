@@ -10,7 +10,6 @@ members = [
   "crates/widget-network",
   "crates/widget-volume",
   "crates/widget-metrics",
-  "crates/bar-ripple",
   "crates/osd-bar",
   "crates/workspace-empty",
   "crates/cosmic-meta-osd",
@@ -43,7 +42,6 @@ widget-clock = { path = "crates/widget-clock" }
 widget-network = { path = "crates/widget-network" }
 widget-volume = { path = "crates/widget-volume" }
 widget-metrics = { path = "crates/widget-metrics" }
-bar-ripple = { path = "crates/bar-ripple" }
 osd-bar = { path = "crates/osd-bar" }
 workspace-empty = { path = "crates/workspace-empty" }
 

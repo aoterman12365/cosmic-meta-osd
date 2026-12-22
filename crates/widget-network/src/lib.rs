@@ -16,7 +16,9 @@ pub struct NetworkWidget {
     suffix: String,
     font_size: f32,
     text_color: Option<Rgba>,
+    state_color: Option<Rgba>,
     label: String,
+    base_label: String,
     suffix_text: String,
     connected: bool,
     available: bool,
@@ -37,7 +39,9 @@ impl NetworkWidget {
             suffix: String::new(),
             font_size: 12.0,
             text_color: None,
+            state_color: None,
             label: String::new(),
+            base_label: String::new(),
             suffix_text: String::new(),
             connected: false,
             available: false,
@@ -60,6 +64,7 @@ impl NetworkWidget {
                 _ => self.other_label.clone(),
             }
         };
+        self.base_label = base.clone();
         self.label = if self.show_label {
             format!("{}{}{}", self.prefix, base, self.suffix)
         } else {
@@ -158,6 +163,7 @@ impl Widget for NetworkWidget {
             .or_else(|| cfg.get("color"))
             .and_then(|v| v.as_str())
             .and_then(parse_color);
+        self.state_color = None;
     }
 
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size> {
@@ -183,7 +189,7 @@ impl Widget for NetworkWidget {
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let size = self.size(env.cfg);
         let icon_w = self.icon_width(env.cfg);
-        let mut color = self.text_color.unwrap_or(env.cfg.bar.text_color);
+        let mut color = self.state_color.or(self.text_color).unwrap_or(env.cfg.bar.text_color);
         if !self.connected {
             color.a *= 0.55;
         }
@@ -212,9 +218,26 @@ impl Widget for NetworkWidget {
                 size,
                 WEIGHT_SEMIBOLD,
                 &env.cfg.font_family,
-                self.text_color.unwrap_or(env.cfg.bar.text_color),
+                self.state_color.or(self.text_color).unwrap_or(env.cfg.bar.text_color),
                 None,
             );
         }
+    }
+
+    fn set_state_color(&mut self, color: Option<osd_core::Rgba>) {
+        self.state_color = color;
+    }
+
+    fn display_text(&self) -> Option<String> {
+        let mut t = if !self.label.is_empty() {
+            self.label.clone()
+        } else {
+            self.base_label.clone()
+        };
+        if !self.suffix_text.is_empty() {
+            if !t.is_empty() { t.push(' '); }
+            t.push_str(&self.suffix_text);
+        }
+        if t.is_empty() { None } else { Some(t) }
     }
 }

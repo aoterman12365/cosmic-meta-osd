@@ -1270,8 +1270,9 @@ impl App {
             self.output_w,
         );
         model.detect_triggers(&self.cfg, &self.state, now_ms);
-        let ripple_count = model.ripple_count();
         let body_h = model.body_height();
+        let center_span = model.center_span_w();
+        let center_extra = model.center_extra_h();
         let layouts: Vec<Option<osd_bar::SideLayout>> =
             (0..osd_bar::SIDES).map(|i| model.layout(i).cloned()).collect();
         self.bar_model = Some(model);
@@ -1280,10 +1281,10 @@ impl App {
             return;
         }
         self.bar_visible = true;
-        let _ = ripple_count;
         let spad = self.cfg.px(self.cfg.bar.shadow_pad);
         let ay = self.cfg.bar.anchor_y;
         let body_y = ay - body_h / 2.0;
+        let center_body_y = ay - (body_h + center_extra) / 2.0;
         let ax = self.bar_anchor_screen_x();
         let left_offset = self.cfg.bar.left_offset;
         let right_offset = self.cfg.bar.right_offset;
@@ -1303,9 +1304,14 @@ impl App {
                             0i32,
                         ),
                         _ => {
-                            let gx = ax - body_w / 2.0;
+                            let span = center_span.max(body_w);
+                            let gx = ax - span / 2.0;
                             let ml = (gx - spad).round().max(0.0) as i32;
-                            (body_w + 2.0 * spad, body_y + layout.body_h + spad, ml)
+                            (
+                                span + 2.0 * spad,
+                                center_body_y + body_h + center_extra + spad,
+                                ml,
+                            )
                         }
                     };
                     let sw = sw.ceil().max(8.0) as u32;
@@ -1347,13 +1353,6 @@ impl App {
         }
     }
 
-    fn bar_global_body_x(&self, side: usize, body_w: f32) -> f32 {
-        match side {
-            osd_bar::SIDE_LEFT => self.cfg.bar.left_offset,
-            osd_bar::SIDE_CENTER => self.bar_anchor_screen_x() - body_w / 2.0,
-            _ => self.output_w - self.cfg.bar.right_offset - body_w,
-        }
-    }
 
     fn render_bar_island(&mut self, qh: &QueueHandle<Self>, side: usize, now_ms: i64) {
         if !self.bar_visible {
@@ -1369,7 +1368,7 @@ impl App {
         let ay = self.cfg.bar.anchor_y;
         let left_offset = self.cfg.bar.left_offset;
         let right_offset = self.cfg.bar.right_offset;
-        let (body_w, surf_w, surf_h, global_x, body_x, body_y) = {
+        let (surf_w, surf_h, body_x, body_y) = {
             let Some(model) = self.bar_model.as_ref() else {
                 return;
             };
@@ -1377,22 +1376,42 @@ impl App {
                 return;
             };
             let body_w = layout.body_w;
-            let by = ay - layout.body_h / 2.0;
-            let (sw, sh, bx) = match side {
-                osd_bar::SIDE_LEFT => (left_offset + body_w + spad, by + layout.body_h + spad, left_offset),
-                osd_bar::SIDE_RIGHT => (spad + body_w + right_offset, by + layout.body_h + spad, spad),
+            let body_y = ay - layout.body_h / 2.0;
+            let center_span = model.center_span_w();
+            let center_extra = model.center_extra_h();
+            let (sw, sh, bx, by) = match side {
+                osd_bar::SIDE_LEFT => (
+                    left_offset + body_w + spad,
+                    body_y + layout.body_h + spad,
+                    left_offset,
+                    body_y,
+                ),
+                osd_bar::SIDE_RIGHT => (
+                    spad + body_w + right_offset,
+                    body_y + layout.body_h + spad,
+                    spad,
+                    body_y,
+                ),
                 _ => {
-                    let gx = self.bar_anchor_screen_x() - body_w / 2.0;
+                    let span = center_span.max(body_w);
+                    let body_y = ay - (layout.body_h + center_extra) / 2.0;
+                    let gx = self.bar_anchor_screen_x() - span / 2.0;
                     let ml = self.bar_islands[side].margin_left as f32;
-                    (body_w + 2.0 * spad, by + layout.body_h + spad, gx - ml)
+                    (
+                        span + 2.0 * spad,
+                        body_y + layout.body_h + center_extra + spad,
+                        gx - ml,
+                        body_y,
+                    )
                 }
             };
-            let sw = sw.ceil().max(8.0) as u32;
-            let sh = sh.ceil().max(8.0) as u32;
-            let gx = self.bar_global_body_x(side, body_w);
-            (body_w, sw, sh, gx, bx, by)
+            (
+                sw.ceil().max(8.0) as u32,
+                sh.ceil().max(8.0) as u32,
+                bx,
+                by,
+            )
         };
-        let _ = body_w;
         let Some(mut canvas) = Canvas::new(surf_w as f32, surf_h as f32) else {
             return;
         };
@@ -1408,7 +1427,6 @@ impl App {
                 &mut self.icons,
                 &mut self.text,
                 now_ms,
-                global_x,
                 body_x,
                 body_y,
             );
@@ -1431,16 +1449,7 @@ impl App {
     }
 
     fn render_bar(&mut self, qh: &QueueHandle<Self>, now_ms: i64, force: bool) {
-        if !self.bar_visible {
-            return;
-        }
-        let active = {
-            let Some(model) = self.bar_model.as_mut() else {
-                return;
-            };
-            model.active_ripples(now_ms, &self.cfg)
-        };
-        if !force && !active {
+        if !self.bar_visible || !force {
             return;
         }
         for side in 0..osd_bar::SIDES {
@@ -1452,10 +1461,6 @@ impl App {
             if has {
                 self.render_bar_island(qh, side, now_ms);
             }
-        }
-        if active {
-            let fps = self.cfg.bar.ripple.fps.clamp(5, 60);
-            self.bar_next_frame_at = now_ms + (1000 / fps as i64).max(16);
         }
     }
 
@@ -1590,10 +1595,11 @@ impl App {
                         let ok = if widget.is_empty() {
                             false
                         } else {
+                            let _ = amp;
                             let cfg = &self.cfg;
                             self.bar_model
                                 .as_mut()
-                                .map(|m| m.trigger_ripple(cfg, &widget, now_ms, amp))
+                                .map(|m| m.trigger_alert_name(cfg, &widget, now_ms))
                                 .unwrap_or(false)
                         };
                         if ok {
@@ -1616,7 +1622,7 @@ impl App {
         if !requests.is_empty() {
             self.bar_dirty = true;
             for w in requests {
-                self.log(&format!("manual ripple widget={w}"));
+                self.log(&format!("manual center alert={w}"));
             }
             true
         } else {
@@ -2328,25 +2334,29 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             let active = if app.bar_visible {
                 app.bar_model
                     .as_mut()
-                    .map(|m| m.active_ripples(now, &app.cfg))
+                    .map(|m| m.center_alert_active(now, &app.cfg))
                     .unwrap_or(false)
             } else {
                 false
             };
             app.bar_ripple_active = active;
+            if active {
+                app.bar_next_frame_at = now + 16;
+            }
         } else if app.bar_visible && app.cfg.bar.enabled {
             let active = app
                 .bar_model
                 .as_mut()
-                .map(|m| m.active_ripples(now, &app.cfg))
+                .map(|m| m.center_alert_active(now, &app.cfg))
                 .unwrap_or(false);
             if active {
                 if now >= app.bar_next_frame_at {
-                    app.render_bar(&qh, now, false);
+                    app.render_bar_island(&qh, osd_bar::SIDE_CENTER, now);
+                    app.bar_next_frame_at = now + 16;
                 }
                 app.bar_ripple_active = true;
             } else if app.bar_ripple_active {
-                app.render_bar(&qh, now, true);
+                app.render_bar_island(&qh, osd_bar::SIDE_CENTER, now);
                 app.bar_ripple_active = false;
             }
         } else if !app.cfg.bar.enabled && !app.bar_dirty {
