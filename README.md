@@ -209,7 +209,7 @@ Top-bar content configuration moved to `bar_content` in the backend `backend.jso
 Temperature alerts use a state machine: the center alert fires once after `samples` consecutive samples at or above `high`, stays quiet until the value drops below `high - hysteresis`, and respects `cooldown_ms`; normal fluctuations do not trigger the center island. Other widget thresholds also live under backend `bar_content.widgets.<name>.alert`.
 ### `widgets.tray` and widget clicks
 
-`tray` lists StatusNotifierItem icons from backend `tray.json` in columns with `rows` icons per column (default `4`). Example:
+`tray` lists StatusNotifierItem icons from backend `tray.json` in columns with `rows` icons per column (default `4`). `max_columns` (default `16`) caps the grid and collapses extras into a `+N` cell. `tools/tray-lab.py N` renders a standalone preview with N generated icons. Example:
 
 ```json
 "layout": ["system", "separator", "workspaces", "separator", "tray", "separator", "media"],
