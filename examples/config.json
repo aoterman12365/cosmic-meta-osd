@@ -218,7 +218,7 @@
     "enabled": true,
     "hide_on_fullscreen": false,
     "padding_x": 8,
-    "padding_y": 4,
+    "padding_y": 2,
     "gap": 10,
     "radius": 14,
     "border_width": 0,
@@ -254,7 +254,9 @@
     "edge_min_alpha": 0.15,
     "meniscus_enabled": true,
     "meniscus_height": 14,
-    "meniscus_strength": 7
+    "meniscus_strength": 7,
+    "text_edge_fade": true,
+    "text_edge_min_alpha": 0.25
   },
   "osd_anchor": {
     "mode": "absolute",

@@ -488,6 +488,10 @@ impl BarModel {
                 );
             }
         }
+        drop(denv);
+        if cfg.bar.text_edge_fade {
+            apply_content_edge_fade(canvas, cfg, body_x, body_y, bw, bh, radius);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -581,6 +585,9 @@ impl BarModel {
                 color,
                 None,
             );
+            if cfg.bar.text_edge_fade {
+                apply_content_edge_fade(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
+            }
             return;
         }
         let clock_w = layout.body_w.min(pill_w);
@@ -603,6 +610,10 @@ impl BarModel {
                     Rect::new(origin_x + rect.x, origin_y + rect.y, rect.w, rect.h),
                 );
             }
+        }
+        drop(denv);
+        if cfg.bar.text_edge_fade {
+            apply_content_edge_fade(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
         }
     }
 }
@@ -756,6 +767,54 @@ fn draw_island_base(
             data[idx + 1] = (g * 255.0).round().clamp(0.0, 255.0) as u8;
             data[idx + 2] = (b * 255.0).round().clamp(0.0, 255.0) as u8;
             data[idx + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+fn apply_content_edge_fade(
+    canvas: &mut Canvas,
+    cfg: &OsdConfig,
+    bx: f32,
+    by: f32,
+    bw: f32,
+    bh: f32,
+    radius: f32,
+) {
+    let scale = canvas.scale;
+    let pw = canvas.pixmap.width() as i32;
+    let ph = canvas.pixmap.height() as i32;
+    let feather = cfg.px(cfg.bar.edge_feather).max(0.001);
+    let min_alpha = cfg.bar.text_edge_min_alpha.clamp(0.0, 1.0);
+    let men_on = cfg.bar.meniscus_enabled;
+    let men_h = cfg.px(cfg.bar.meniscus_height).max(0.0);
+    let men_s = cfg.px(cfg.bar.meniscus_strength).max(0.0);
+    let data = canvas.pixmap.data_mut();
+    for py in 0..ph {
+        let ly = (py as f32 + 0.5) / scale;
+        let extra = if men_on && by < 0.0 && men_h > 0.0 && ly >= 0.0 && ly < men_h {
+            let t = 1.0 - ly / men_h;
+            men_s * t * t
+        } else {
+            0.0
+        };
+        for px in 0..pw {
+            let lx = (px as f32 + 0.5) / scale;
+            let sd = sd_round_rect(lx, ly, bx, by, bw, bh, radius) - extra;
+            if sd >= 0.0 {
+                continue;
+            }
+            // Only fade content near the feathered edge (inside, 0..feather px).
+            let edge_mask = (min_alpha + (1.0 - min_alpha) * smoothstep01((-sd / feather).clamp(0.0, 1.0))).clamp(0.0, 1.0);
+            if edge_mask >= 0.999 {
+                continue;
+            }
+            let idx = ((py as u32 * pw as u32) + px as u32) as usize * 4;
+            if idx + 3 >= data.len() {
+                continue;
+            }
+            for k in 0..4 {
+                data[idx + k] = (data[idx + k] as f32 * edge_mask).round().clamp(0.0, 255.0) as u8;
+            }
         }
     }
 }

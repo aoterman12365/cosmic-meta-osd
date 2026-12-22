@@ -210,6 +210,8 @@ pub struct BarConfig {
     pub text_color: Rgba,
     pub edge_feather: f32,
     pub edge_min_alpha: f32,
+    pub text_edge_fade: bool,
+    pub text_edge_min_alpha: f32,
     pub meniscus_enabled: bool,
     pub meniscus_height: f32,
     pub meniscus_strength: f32,
@@ -236,7 +238,7 @@ impl Default for BarConfig {
             left_offset: 0.0,
             right_offset: 0.0,
             padding_x: 8.0,
-            padding_y: 4.0,
+            padding_y: 2.0,
             gap: 10.0,
             radius: 14.0,
             border_width: 0.0,
@@ -244,6 +246,8 @@ impl Default for BarConfig {
             text_color: Rgba::new(1.0, 1.0, 1.0, 0.92),
             edge_feather: 10.0,
             edge_min_alpha: 0.15,
+            text_edge_fade: true,
+            text_edge_min_alpha: 0.25,
             meniscus_enabled: true,
             meniscus_height: 14.0,
             meniscus_strength: 7.0,
@@ -620,6 +624,8 @@ pub fn parse_config(text: &str) -> OsdConfig {
         }
         c.bar.edge_feather = val_f32(b, "edge_feather", c.bar.edge_feather);
         c.bar.edge_min_alpha = val_f32(b, "edge_min_alpha", c.bar.edge_min_alpha);
+        c.bar.text_edge_fade = val_bool(b, "text_edge_fade", c.bar.text_edge_fade);
+        c.bar.text_edge_min_alpha = val_f32(b, "text_edge_min_alpha", c.bar.text_edge_min_alpha);
         c.bar.meniscus_enabled = val_bool(b, "meniscus_enabled", c.bar.meniscus_enabled);
         c.bar.meniscus_height = val_f32(b, "meniscus_height", c.bar.meniscus_height);
         c.bar.meniscus_strength = val_f32(b, "meniscus_strength", c.bar.meniscus_strength);
@@ -701,6 +707,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.opacity = c.bar.opacity.clamp(0.0, 1.0);
     c.bar.edge_feather = c.bar.edge_feather.clamp(0.0, 64.0);
     c.bar.edge_min_alpha = c.bar.edge_min_alpha.clamp(0.0, 1.0);
+    c.bar.text_edge_min_alpha = c.bar.text_edge_min_alpha.clamp(0.0, 1.0);
     c.bar.meniscus_height = c.bar.meniscus_height.clamp(0.0, 96.0);
     c.bar.meniscus_strength = c.bar.meniscus_strength.clamp(0.0, 64.0);
     c.bar.shadow_pad = c.bar.shadow_pad.clamp(0.0, 48.0);

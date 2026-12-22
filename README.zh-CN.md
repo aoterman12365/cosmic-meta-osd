@@ -178,7 +178,7 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `anchor_x` | `"center"` | 可点击圆点（以及中间浮动块中心）的绝对水平位置：`"center"`、`"left"`、`"right"` 或逻辑像素数值；这是 bar 唯一的绝对水平锚点 |
 | `anchor_y` | `12` | 可点击圆点中心距屏幕上边缘的绝对逻辑像素，可为负值；所有浮动块和文字以它为中心一起上下移动，不改变圆角形状 |
 | `left_offset` / `right_offset` | `0` / `0` | 左/右浮动块相对左右屏幕边缘的偏移（可负值）；它们与中间块共享 `anchor_y` 作为垂直锚点 |
-| `padding_x` / `padding_y` | `8` / `4` | 浮动块内部 padding |
+| `padding_x` / `padding_y` | `8` / `2` | 浮动块内部 padding（更薄的高度） |
 | `gap` | `10` | 同一浮动块内 widget 间距 |
 | `radius` | `14` | 浮动块圆角 |
 | `border_width` | `0` | 边框宽度；默认无边框 |
@@ -186,6 +186,7 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | 浮动块背景/边框颜色 |
 | `text_color` | `rgba(255,255,255,0.92)` | bar 文字默认颜色；单个 widget 仍可用 `widgets.<name>.text_color` 覆盖 |
 | `edge_feather` / `edge_min_alpha` | `10` / `0.15` | 灵动岛边缘羽化宽度（逻辑像素）和边缘最低背景透明度比例 |
+| `text_edge_fade` / `text_edge_min_alpha` | `true` / `0.25` | 文字/内容在靠近羽化边缘时同步渐变变透明，可把文字放进羽化渐变区 |
 | `meniscus_enabled` / `meniscus_height` / `meniscus_strength` | `true` / `14` / `7` | 顶部刘海/表面张力黏附：当灵动岛越过屏幕上边缘时，只对边缘和阴影轮廓做左右对称的外扩弯月面，不改变内容布局，无重力下垂 |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | 软阴影开关、额外透明边距与透明度 |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |

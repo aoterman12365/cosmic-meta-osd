@@ -178,7 +178,7 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `anchor_x` | `"center"` | Absolute horizontal position of the clickable dot (and center island center): `"center"`, `"left"`, `"right"` or a logical pixel number; the only absolute horizontal anchor of the bar |
 | `anchor_y` | `12` | Absolute logical y of the clickable dot center from the top edge; may be negative; every island and its text moves vertically around it without changing its rounded shape |
 | `left_offset` / `right_offset` | `0` / `0` | Offsets of the left/right islands relative to the screen edges (may be negative); they share `anchor_y` as their vertical anchor |
-| `padding_x` / `padding_y` | `8` / `4` | Inner padding of each island |
+| `padding_x` / `padding_y` | `8` / `2` | Inner padding of each island (thinner bar height) |
 | `gap` | `10` | Gap between widgets inside one island |
 | `radius` | `14` | Island corner radius |
 | `border_width` | `0` | Border width; no border by default |
@@ -186,6 +186,7 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | Island background/border colors |
 | `text_color` | `rgba(255,255,255,0.92)` | Default bar text color; per-widget `widgets.<name>.text_color` overrides it |
 | `edge_feather` / `edge_min_alpha` | `10` / `0.15` | Island edge feather width (logical px) and minimum edge background alpha ratio |
+| `text_edge_fade` / `text_edge_min_alpha` | `true` / `0.25` | Text/content also fades with the feathered edge, allowing content in the gradient edge zone |
 | `meniscus_enabled` / `meniscus_height` / `meniscus_strength` | `true` / `14` / `7` | Top-notch / surface-tension attachment: when an island crosses the top screen edge, only its edge/shadow contour flares symmetrically like a meniscus; no content reflow and no gravity sag |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | Soft shadow toggle, transparent padding and opacity |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
