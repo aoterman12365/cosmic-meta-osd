@@ -196,6 +196,7 @@ impl Default for CenterAlertConfig {
 #[derive(Clone, Debug)]
 pub struct CapsuleCurve {
     pub enabled: bool,
+    pub c2: bool,
     pub curve_x: f32,
     pub origin_x: f32,
     pub origin_y: f32,
@@ -206,6 +207,7 @@ impl Default for CapsuleCurve {
     fn default() -> Self {
         Self {
             enabled: true,
+            c2: true,
             curve_x: 16.0,
             origin_x: 0.0,
             origin_y: 0.0,
@@ -227,6 +229,7 @@ impl Default for CapsuleCurves {
             left: CapsuleCurve::default(),
             center: CapsuleCurve {
                 enabled: true,
+                c2: true,
                 curve_x: 12.0,
                 origin_x: 0.0,
                 origin_y: 0.0,
@@ -239,6 +242,7 @@ impl Default for CapsuleCurves {
 
 fn parse_curve_object(v: &Value, dst: &mut CapsuleCurve) {
     dst.enabled = val_bool(Some(v), "enabled", dst.enabled);
+    dst.c2 = val_bool(Some(v), "c2", dst.c2);
     dst.curve_x = val_f32(Some(v), "curve_x", dst.curve_x);
     dst.origin_x = val_f32(Some(v), "origin_x", dst.origin_x);
     dst.origin_y = val_f32(Some(v), "origin_y", dst.origin_y);

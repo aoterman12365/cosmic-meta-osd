@@ -62,9 +62,9 @@
 </div>
 <script>
 const DEFAULTS = {
-  left:   { enabled: true, curve_x: 32, origin_x: 0, origin_y: 0, control: [0.45, 0.0, 0.55, 1.0] },
-  center: { enabled: true, curve_x: 18, origin_x: 0, origin_y: 0, control: [0.45, 0.0, 0.55, 1.0] },
-  right:  { enabled: true, curve_x: 32, origin_x: 0, origin_y: 0, control: [0.45, 0.0, 0.55, 1.0] }
+  left:   { enabled: true, c2: true, curve_x: 18, origin_x: 0, origin_y: 0, control: [0.36, 0.0, 0.64, 1.0] },
+  center: { enabled: true, c2: true, curve_x: 16, origin_x: 0, origin_y: 0, control: [0.36, 0.0, 0.64, 1.0] },
+  right:  { enabled: true, c2: true, curve_x: 18, origin_x: 0, origin_y: 0, control: [0.36, 0.0, 0.64, 1.0] }
 };
 let curves = JSON.parse(JSON.stringify(DEFAULTS));
 let saved = JSON.parse(JSON.stringify(DEFAULTS));
@@ -102,12 +102,23 @@ function drawIsland(isl) {
     ctx.lineTo(x + w, H);
     ctx.lineTo(x, H);
   } else {
-    ctx.moveTo(xL, oy);
-    ctx.bezierCurveTo(xL + a*dx, oy + b*(H-oy), xL + cc*dx, oy + d*(H-oy), x, H);
-    ctx.lineTo(x + w, H);
-    ctx.bezierCurveTo(xR - cc*dx, oy + d*(H-oy), xR - a*dx, oy + b*(H-oy), xR, oy);
-    ctx.lineTo(xR, 0);
-    ctx.lineTo(xL, 0);
+    if (c.c2) {
+      const smooth = u => { u = Math.max(0, Math.min(1, u)); return u*u*u*(u*(u*6-15)+10); };
+      const steps = 28;
+      ctx.moveTo(xL, oy);
+      for (let i=1;i<=steps;i++) { const t=i/steps; ctx.lineTo(xL + t*dx, oy + smooth(t)*(H-oy)); }
+      ctx.lineTo(x + w, H);
+      for (let i=steps-1;i>=0;i--) { const t=i/steps; ctx.lineTo(xR - t*dx, oy + smooth(t)*(H-oy)); }
+      ctx.lineTo(xR, 0);
+      ctx.lineTo(xL, 0);
+    } else {
+      ctx.moveTo(xL, oy);
+      ctx.bezierCurveTo(xL + a*dx, oy + b*(H-oy), xL + cc*dx, oy + d*(H-oy), x, H);
+      ctx.lineTo(x + w, H);
+      ctx.bezierCurveTo(xR - cc*dx, oy + d*(H-oy), xR - a*dx, oy + b*(H-oy), xR, oy);
+      ctx.lineTo(xR, 0);
+      ctx.lineTo(xL, 0);
+    }
   }
   ctx.closePath();
   // soft shadow (rough preview)
@@ -172,6 +183,12 @@ function buildPanel() {
       const names = ['控制点 c1x','控制点 c1y','控制点 c2x','控制点 c2y'];
       addSlider(panel, key, 'c'+i, names[i], 0, 1, 0.01, () => c.control[i], v => c.control[i] = v);
     }
+    const c2row = document.createElement('label');
+    c2row.style.cssText = 'display:flex;gap:8px;align-items:center;margin:6px 0 4px;color:#c9d2e2';
+    const c2cb = document.createElement('input'); c2cb.type='checkbox'; c2cb.checked = c.c2 !== false;
+    c2cb.addEventListener('change', () => { c.c2 = c2cb.checked; changed(); });
+    c2row.append(c2cb, document.createTextNode('C2 平滑衔接（无折点，推荐）'));
+    panel.appendChild(c2row);
     const row = document.createElement('label');
     row.style.cssText = 'display:flex;gap:8px;align-items:center;margin:6px 0 10px;color:#c9d2e2';
     const cb = document.createElement('input'); cb.type='checkbox'; cb.checked = c.enabled;

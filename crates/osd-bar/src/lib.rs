@@ -697,6 +697,7 @@ struct IslandRegion {
     h: f32,
     dx: f32,
     control: [f32; 4],
+    c2: bool,
 }
 
 fn curve_for(cfg: &OsdConfig, side: usize) -> &osd_core::config::CapsuleCurve {
@@ -744,13 +745,24 @@ fn island_region(cfg: &OsdConfig, side: usize, bx: f32, by: f32, bw: f32, bh: f3
         h,
         dx,
         control: curve.control,
+        c2: curve.c2,
     })
 }
 
 /// Corner curve local y at distance x_local from its top origin (0..dx).
+fn smootherstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
 fn corner_curve_y(r: &IslandRegion, x_local: f32) -> f32 {
     let x_local = x_local.clamp(0.0, r.dx);
     let dy = r.h - r.y0;
+    if r.c2 {
+        // Quintic C2 (smootherstep) transition: zero slope AND zero curvature
+        // where the curve meets both the screen edge and the bottom straight line.
+        return r.y0 + dy * smootherstep(x_local / r.dx.max(0.001));
+    }
     let p1x = r.control[0] * r.dx;
     let p2x = r.control[2] * r.dx;
     let p3x = r.dx;
@@ -799,7 +811,15 @@ fn region_sd(r: &IslandRegion, x: f32, y: f32) -> f32 {
         0.0
     };
     if let Some(yb) = region_boundary_y(r, x) {
-        let dy = y - yb;
+        let eps = 0.5;
+        let slope = if x > r.xl + eps && x < r.xr - eps {
+            let y1 = region_boundary_y(r, (x + eps).min(r.xr)).unwrap_or(yb);
+            let y0 = region_boundary_y(r, (x - eps).max(r.xl)).unwrap_or(yb);
+            (y1 - y0) / ((x + eps).min(r.xr) - (x - eps).max(r.xl)).max(0.001)
+        } else {
+            0.0
+        };
+        let dy = (y - yb) / (1.0 + slope * slope).sqrt();
         if dx <= 0.0 {
             return dy;
         }
