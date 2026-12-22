@@ -12,7 +12,6 @@ members = [
   "crates/widget-metrics",
   "crates/widget-bar-workspaces",
   "crates/osd-bar",
-  "crates/bar-content",
   "crates/workspace-empty",
   "crates/cosmic-meta-osd",
 ]
@@ -46,7 +45,6 @@ widget-volume = { path = "crates/widget-volume" }
 widget-metrics = { path = "crates/widget-metrics" }
 widget-bar-workspaces = { path = "crates/widget-bar-workspaces" }
 osd-bar = { path = "crates/osd-bar" }
-bar-content = { path = "crates/bar-content" }
 workspace-empty = { path = "crates/workspace-empty" }
 
 [profile.release]

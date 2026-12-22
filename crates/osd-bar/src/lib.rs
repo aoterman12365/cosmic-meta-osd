@@ -96,18 +96,12 @@ impl BarModel {
         self.layouts.iter().any(|l| l.is_some())
     }
     pub fn animation_interval_ms(&self) -> Option<u32> {
-        Some(1000)
+        None
     }
 
-    /// Generic periodic tick: refreshes time-dependent content once per second.
-    pub fn tick_widgets(&mut self, now_ms: i64) -> bool {
-        let sec = now_ms / 1000;
-        if sec != self.last_tick_sec {
-            self.last_tick_sec = sec;
-            true
-        } else {
-            false
-        }
+    /// Content changes (including clock) arrive via bar-items.json from the backend.
+    pub fn tick_widgets(&mut self, _now_ms: i64) -> bool {
+        false
     }
 
     pub fn center_alert_active(&mut self, now_ms: i64, cfg: &OsdConfig) -> bool {

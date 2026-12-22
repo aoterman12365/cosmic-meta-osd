@@ -9,8 +9,8 @@ use std::ffi::CString;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, RawFd};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 use tiny_skia::{IntSize, Pixmap};
@@ -105,15 +105,15 @@ fn main() {
     }
 }
 
-fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, amplitude: f32) -> Result<String, String> {
-    let path = paths.runtime_dir.join("ripple.sock");
+fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, _amplitude: f32) -> Result<String, String> {
+    let path = paths.runtime_dir.join("control.sock");
     let mut stream = UnixStream::connect(&path)
-        .map_err(|e| format!("connect {}: {e} (is cosmic-meta-osd running?)", path.display()))?;
+        .map_err(|e| format!("connect {}: {e} (is cosmic-meta-osd-daemon running?)", path.display()))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let line = format!(
         "{}\n",
-        serde_json::json!({ "widget": widget, "amplitude": amplitude })
+        serde_json::json!({ "action": "trigger_alert", "widget": widget })
     );
     stream
         .write_all(line.as_bytes())
@@ -121,7 +121,7 @@ fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, amplitude: f32) -> Re
     let mut reply = String::new();
     let _ = stream.read_to_string(&mut reply);
     if reply.trim().is_empty() {
-        return Err("no reply from cosmic-meta-osd".into());
+        return Err("no reply from daemon".into());
     }
     if reply.starts_with("ok") {
         Ok(reply)
@@ -130,26 +130,6 @@ fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, amplitude: f32) -> Re
     }
 }
 
-fn parse_ripple_request(line: &str) -> (String, f32) {
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
-        let widget = v
-            .get("widget")
-            .or_else(|| v.get("name"))
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-        let amp = v
-            .get("amplitude")
-            .or_else(|| v.get("intensity"))
-            .and_then(|x| x.as_f64())
-            .map(|x| x as f32)
-            .unwrap_or(1.0);
-        (widget, amp.clamp(0.05, 2.0))
-    } else {
-        (line.trim().to_ascii_lowercase(), 1.0)
-    }
-}
 
 struct PreviewState {
     cfg: OsdConfig,
@@ -221,23 +201,6 @@ fn compute_interests(cfg: &OsdConfig) -> Vec<String> {
         if entry.split(':').next().unwrap_or(entry) == "system" {
             for m in ["battery", "temperature", "cpu", "memory"] {
                 set.insert(m.to_string());
-            }
-        }
-    }
-    if cfg.bar.enabled {
-        for entry in cfg
-            .bar
-            .left
-            .iter()
-            .chain(cfg.bar.center.iter())
-            .chain(cfg.bar.right.iter())
-        {
-            let base = entry.split(':').next().unwrap_or(entry);
-            if matches!(
-                base,
-                "battery" | "temperature" | "cpu" | "memory" | "network" | "volume"
-            ) {
-                set.insert(base.to_string());
             }
         }
     }
@@ -555,9 +518,7 @@ struct App {
     output_scale: f32,
     pointer_on_bar_hot: bool,
     last_interests: Option<Vec<String>>,
-    bar_content: bar_content::BarContent,
     external_bar_items: Vec<osd_core::BarItem>,
-    ripple_listener: Option<UnixListener>,
     // inotify
     inotify_fd: RawFd,
     watch_wd: i32,
@@ -1346,12 +1307,7 @@ impl App {
         let Some(mut model) = self.bar_model.take() else {
             return;
         };
-        let items = self.bar_content.collect(
-            &self.cfg,
-            &self.state,
-            now_ms,
-            &self.external_bar_items,
-        );
+        let items = self.external_bar_items.clone();
         model.update_items(
             &items,
             &self.cfg,
@@ -1657,68 +1613,6 @@ impl App {
         let _ = self.conn.flush();
     }
 
-    fn process_ripple_socket(&mut self, now_ms: i64) -> bool {
-        let mut requests: Vec<String> = Vec::new();
-        if let Some(listener) = &self.ripple_listener {
-            loop {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
-                        let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
-                        let mut buf = Vec::new();
-                        let mut tmp = [0u8; 1024];
-                        loop {
-                            match stream.read(&mut tmp) {
-                                Ok(0) => break,
-                                Ok(n) => {
-                                    buf.extend_from_slice(&tmp[..n]);
-                                    if buf.len() >= 4096 || buf.contains(&b'\n') {
-                                        break;
-                                    }
-                                }
-                                Err(_) => break,
-                            }
-                        }
-                        let text = String::from_utf8_lossy(&buf);
-                        let line = text.lines().next().unwrap_or("").trim().to_string();
-                        let (widget, amp) = parse_ripple_request(&line);
-                        let ok = if widget.is_empty() {
-                            false
-                        } else {
-                            let _ = amp;
-                            let cfg = &self.cfg;
-                            self.bar_model
-                                .as_mut()
-                                .map(|m| m.trigger_alert_name(cfg, &widget, now_ms))
-                                .unwrap_or(false)
-                        };
-                        if ok {
-                            let _ = stream.write_all(b"ok\n");
-                            requests.push(widget);
-                        } else {
-                            let msg = if widget.is_empty() {
-                                "error empty widget\n".to_string()
-                            } else {
-                                format!("error unknown or inactive widget: {widget}\n")
-                            };
-                            let _ = stream.write_all(msg.as_bytes());
-                        }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(_) => break,
-                }
-            }
-        }
-        if !requests.is_empty() {
-            self.bar_dirty = true;
-            for w in requests {
-                self.log(&format!("manual center alert={w}"));
-            }
-            true
-        } else {
-            false
-        }
-    }
 
     fn state_is_fresh(&self, now_ms: i64) -> bool {
         self.state_loaded && self.state.is_fresh(now_ms)
@@ -2280,13 +2174,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     let registry = build_registry();
     let widgets = registry.build(&cfg);
     let inotify_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    let ripple_sock = paths.runtime_dir.join("ripple.sock");
-    let _ = fs::remove_file(&ripple_sock);
-    let ripple_listener = UnixListener::bind(&ripple_sock).ok().map(|l| {
-        let _ = fs::set_permissions(&ripple_sock, fs::Permissions::from_mode(0o600));
-        let _ = l.set_nonblocking(true);
-        l
-    });
     let mut app = App {
         paths: paths.clone(),
         verbose,
@@ -2356,9 +2243,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         output_scale: 1.0,
         pointer_on_bar_hot: false,
         last_interests: None,
-        bar_content: bar_content::BarContent::new(),
         external_bar_items: Vec::new(),
-        ripple_listener,
         inotify_fd,
         watch_wd: -1,
     };
@@ -2541,16 +2426,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         } else {
             None
         };
-        let ripple_idx = if let Some(listener) = &app.ripple_listener {
-            pfds.push(libc::pollfd {
-                fd: listener.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            });
-            Some(pfds.len() - 1)
-        } else {
-            None
-        };
         let ret = unsafe {
             libc::poll(
                 pfds.as_mut_ptr(),
@@ -2588,11 +2463,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
                 if app.process_inotify() {
                     app.redraw_pending = true;
                 }
-            }
-        }
-        if let Some(idx) = ripple_idx {
-            if pfds[idx].revents & libc::POLLIN != 0 {
-                app.process_ripple_socket(monotonic_ms());
             }
         }
         app.update_visibility(monotonic_ms());
