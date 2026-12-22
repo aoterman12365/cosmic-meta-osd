@@ -21,10 +21,44 @@ pub struct DrawEnv<'a> {
     pub now_ms: i64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClickAction {
+    pub hide_osd: bool,
+    pub socket: Option<String>,
+    pub message: Option<String>,
+}
+
+/// Parse a widget's `on_click` configuration object.
+pub fn parse_click_action(cfg: &Value) -> Option<ClickAction> {
+    let obj = cfg.get("on_click")?.as_object()?;
+    let hide_osd = obj
+        .get("hide_osd")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let socket = obj
+        .get("socket")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let message = obj
+        .get("message")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    if !hide_osd && socket.is_none() {
+        return None;
+    }
+    Some(ClickAction {
+        hide_osd,
+        socket,
+        message,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WidgetAction {
     ActivateWorkspace { id: i64, name: String },
     FocusWindow { id: String },
+    Click(ClickAction),
 }
 
 pub trait Widget {
@@ -113,5 +147,29 @@ impl WidgetRegistry {
                 w.configure(&wcfg, cfg);
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod click_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_on_click_action() {
+        let cfg = json!({
+            "on_click": {
+                "hide_osd": true,
+                "socket": "tray-popup.sock",
+                "message": "open\n"
+            }
+        });
+        let act = parse_click_action(&cfg).unwrap();
+        assert!(act.hide_osd);
+        assert_eq!(act.socket.as_deref(), Some("tray-popup.sock"));
+        assert_eq!(act.message.as_deref(), Some("open\n"));
+        assert!(parse_click_action(&json!({"on_click": {}})).is_none());
+        assert!(parse_click_action(&json!({"on_click": {"hide_osd": true}})).is_some());
     }
 }

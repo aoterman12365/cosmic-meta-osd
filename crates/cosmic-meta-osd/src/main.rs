@@ -1,8 +1,9 @@
 use osd_core::config::{load_config, BarAnchorX, OsdAnchor};
 use osd_core::render::{Canvas, RENDER_SCALE};
 use osd_core::{
-    monotonic_ms, read_file_limited, IconStore, OsdConfig, RuntimePaths, RuntimeState, TextEngine,
-    Widget, WidgetAction, WidgetRegistry, STATE_STALE_MS,
+    monotonic_ms, parse_click_action, read_file_limited, widget_config, IconStore,
+    OsdConfig, RuntimePaths, RuntimeState, TextEngine, Widget, WidgetAction, WidgetRegistry,
+    STATE_STALE_MS,
 };
 use std::ffi::CString;
 use std::fs;
@@ -135,6 +136,34 @@ fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, _amplitude: f32) -> R
 
 use osd_layout::*;
 
+fn send_click_socket(runtime_dir: &Path, socket: &str, message: Option<&str>) -> Result<(), String> {
+    let expanded = if let Ok(rt) = std::env::var("XDG_RUNTIME_DIR") {
+        socket.replace("$XDG_RUNTIME_DIR", &rt)
+    } else {
+        socket.to_string()
+    };
+    let path = if let Some(rest) = expanded.strip_prefix("~/") {
+        std::env::var("HOME")
+            .map(|h| Path::new(&h).join(rest))
+            .unwrap_or_else(|_| Path::new(&expanded).to_path_buf())
+    } else if expanded.starts_with('/') {
+        Path::new(&expanded).to_path_buf()
+    } else {
+        runtime_dir.join(&expanded)
+    };
+    let mut stream = UnixStream::connect(&path)
+        .map_err(|e| format!("connect {}: {e}", path.display()))?;
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+    if let Some(msg) = message {
+        if !msg.is_empty() {
+            stream
+                .write_all(msg.as_bytes())
+                .map_err(|e| format!("write {}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ConfigStat {
     ino: u64,
@@ -223,6 +252,8 @@ struct App {
     pointer_on_bar_hot: bool,
     last_interests: Option<Vec<String>>,
     external_bar_items: Vec<osd_core::BarItem>,
+    last_layout: Option<Layout>,
+    suppress_meta: bool,
     // inotify
     inotify_fd: RawFd,
     watch_wd: i32,
@@ -515,8 +546,10 @@ impl App {
                 if self.state_loaded {
                     self.state_loaded = false;
                     let system = self.state.system.clone();
+                    let tray = self.state.tray.clone();
                     self.state = RuntimeState::default();
                     self.state.system = system;
+                    self.state.tray = tray;
                     return true;
                 }
                 return false;
@@ -528,6 +561,7 @@ impl App {
         // state.json and system.json are separate files; preserve the current
         // system snapshot when refreshing workspace/meta state.
         new_state.system = self.state.system.clone();
+        new_state.tray = self.state.tray.clone();
         let changed = !self.state_loaded
             || self.state.meta_held != new_state.meta_held
             || self.state.fullscreen != new_state.fullscreen
@@ -558,6 +592,27 @@ impl App {
             self.state.system = info;
             self.base_dirty = true;
             self.bar_dirty = true;
+            return true;
+        }
+        false
+    }
+
+    fn reload_tray_file(&mut self) -> bool {
+        let path = self.paths.runtime_dir.join("tray.json");
+        let Some(text) = read_file_limited(&path, 4 * 1024 * 1024) else {
+            if self.state.tray.parsed {
+                self.state.tray = osd_core::TrayInfo::default();
+                self.base_dirty = true;
+                return true;
+            }
+            return false;
+        };
+        let Some(info) = osd_core::parse_tray(&text) else {
+            return false;
+        };
+        if self.state.tray != info {
+            self.state.tray = info;
+            self.base_dirty = true;
             return true;
         }
         false
@@ -684,6 +739,23 @@ impl App {
                 break;
             }
         }
+        if action.is_none() {
+            if let Some(layout) = self.last_layout.clone() {
+                for p in &layout.placements {
+                    let r = p.rect;
+                    if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h {
+                        if let Some(entry) = self.cfg.layout.get(p.index) {
+                            if let Some(wcfg) = widget_config(&self.cfg, entry) {
+                                if let Some(act) = parse_click_action(wcfg) {
+                                    action = Some(WidgetAction::Click(act));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         match action {
             Some(WidgetAction::ActivateWorkspace { id, name }) => {
                 self.send_control(serde_json::json!({
@@ -700,8 +772,31 @@ impl App {
                 }));
                 self.log(&format!("click: focus window id={id}"));
             }
+            Some(WidgetAction::Click(act)) => {
+                self.log(&format!(
+                    "click: custom action hide_osd={} socket={:?}",
+                    act.hide_osd, act.socket
+                ));
+                if act.hide_osd {
+                    self.force_hide_osd(monotonic_ms());
+                }
+                if let Some(sock) = act.socket.as_deref() {
+                    if let Err(e) = send_click_socket(&self.paths.runtime_dir, sock, act.message.as_deref()) {
+                        self.log(&format!("click: socket {sock} failed: {e}"));
+                    }
+                }
+            }
             None => {}
         }
+    }
+
+    fn force_hide_osd(&mut self, now_ms: i64) {
+        self.suppress_meta = true;
+        self.meta_visible = false;
+        self.meta_hide_at = None;
+        self.hot_shown = false;
+        self.hide_at = None;
+        self.update_visibility(now_ms);
     }
 
     fn on_osd_enter(&mut self, x: f32, y: f32) {
@@ -731,6 +826,7 @@ impl App {
     }
 
     fn on_hot_enter(&mut self) {
+        self.suppress_meta = false;
         self.pointer_target = PointerTarget::Hot;
         self.pointer_on_hot = true;
         self.hot_shown = true;
@@ -835,6 +931,7 @@ impl App {
     }
 
     fn on_bar_hot_click(&mut self) {
+        self.suppress_meta = false;
         self.hot_shown = true;
         self.hide_at = None;
         self.send_control(serde_json::json!({ "action": "refresh" }));
@@ -1323,7 +1420,11 @@ impl App {
     }
 
     fn update_visibility(&mut self, now_ms: i64) -> bool {
-        let meta = self.state_is_fresh(now_ms);
+        let raw_meta = self.state_is_fresh(now_ms);
+        if !raw_meta {
+            self.suppress_meta = false;
+        }
+        let meta = raw_meta && !self.suppress_meta;
         if meta {
             self.meta_hide_at = None;
         } else if self.meta_visible && self.visible && self.meta_hide_at.is_none() {
@@ -1388,9 +1489,11 @@ impl App {
         let Some(layout) =
             compute_layout(&mut self.cfg, &self.state, &mut self.widgets, &mut self.text, now_ms)
         else {
+            self.last_layout = None;
             self.destroy_surface();
             return;
         };
+        self.last_layout = Some(layout.clone());
         let w = layout.total_w.max(8.0).ceil() as u32;
         let h = layout.total_h.max(8.0).ceil() as u32;
         if self.closed {
@@ -1428,6 +1531,7 @@ impl App {
                 self.reload_state_file();
                 self.reload_icons_file();
                 self.reload_system_file();
+                self.reload_tray_file();
                 self.reload_bar_items_file();
             }
         }
@@ -1462,6 +1566,7 @@ impl App {
                     changed |= self.reload_state_file();
                     changed |= self.reload_icons_file();
                     changed |= self.reload_system_file();
+                    changed |= self.reload_tray_file();
                     changed |= self.reload_bar_items_file();
                     continue;
                 }
@@ -1485,6 +1590,8 @@ impl App {
                     changed |= self.reload_icons_file();
                 } else if name == "system.json" {
                     changed |= self.reload_system_file();
+                } else if name == "tray.json" {
+                    changed |= self.reload_tray_file();
                 } else if name == "bar-items.json" {
                     changed |= self.reload_bar_items_file();
                 }
@@ -1615,6 +1722,8 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         pointer_on_bar_hot: false,
         last_interests: None,
         external_bar_items: Vec::new(),
+        last_layout: None,
+        suppress_meta: false,
         inotify_fd,
         watch_wd: -1,
     };

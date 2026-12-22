@@ -91,11 +91,13 @@ pub(crate) fn build_registry() -> WidgetRegistry {
     reg
 }
 
+#[derive(Clone)]
 pub(crate) struct WidgetPlacement {
     pub(crate) index: usize,
     pub(crate) rect: DrawRect,
 }
 
+#[derive(Clone)]
 pub(crate) struct Layout {
     pub(crate) total_w: f32,
     pub(crate) total_h: f32,

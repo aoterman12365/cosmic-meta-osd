@@ -6,6 +6,7 @@ members = [
   "crates/widget-separator",
   "crates/widget-media",
   "crates/widget-system",
+  "crates/widget-tray",
   "crates/osd-bar",
   "crates/workspace-empty",
   "crates/cosmic-meta-osd",
@@ -34,6 +35,7 @@ widget-workspaces = { path = "crates/widget-workspaces" }
 widget-separator = { path = "crates/widget-separator" }
 widget-media = { path = "crates/widget-media" }
 widget-system = { path = "crates/widget-system" }
+widget-tray = { path = "crates/widget-tray" }
 osd-bar = { path = "crates/osd-bar" }
 workspace-empty = { path = "crates/workspace-empty" }
 

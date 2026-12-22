@@ -11,8 +11,12 @@ pub use config::{load_config, parse_config, widget_config, HotEdgeConfig, OsdCon
 pub use icons::IconStore;
 pub use render::{Canvas, Rect, Size, RENDER_SCALE};
 pub use runtime::{
-    monotonic_ms, parse_icons, parse_state, parse_system, read_file_limited, IconsFile, RuntimePaths,
-    RuntimeState, SystemInfo, WindowInfo, WorkspaceInfo, STATE_STALE_MS,
+    monotonic_ms, parse_icons, parse_state, parse_system, parse_tray, read_file_limited, IconsFile,
+    RuntimePaths, RuntimeState, SystemInfo, TrayInfo, TrayItemInfo, WindowInfo, WorkspaceInfo,
+    STATE_STALE_MS,
 };
 pub use text::{TextEngine, WEIGHT_BOLD, WEIGHT_MEDIUM, WEIGHT_NORMAL, WEIGHT_SEMIBOLD};
-pub use widget::{DrawEnv, MeasureEnv, Widget, WidgetAction, WidgetFactory, WidgetRegistry};
+pub use widget::{
+    parse_click_action, ClickAction, DrawEnv, MeasureEnv, Widget, WidgetAction, WidgetFactory,
+    WidgetRegistry,
+};

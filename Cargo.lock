@@ -265,6 +265,7 @@ dependencies = [
  "widget-media",
  "widget-separator",
  "widget-system",
+ "widget-tray",
  "widget-workspaces",
 ]
 
@@ -1387,6 +1388,15 @@ dependencies = [
 
 [[package]]
 name = "widget-system"
+version = "0.4.0"
+dependencies = [
+ "osd-core",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
+name = "widget-tray"
 version = "0.4.0"
 dependencies = [
  "osd-core",

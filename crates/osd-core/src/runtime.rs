@@ -48,6 +48,7 @@ pub struct RuntimeState {
     pub updated_ms: i64,
     pub workspaces: Vec<WorkspaceInfo>,
     pub system: SystemInfo,
+    pub tray: TrayInfo,
 }
 
 #[derive(Deserialize, Default)]
@@ -80,6 +81,7 @@ pub fn parse_state(text: &str) -> Option<RuntimeState> {
         updated_ms: f.updated_ms,
         workspaces,
         system: SystemInfo::default(),
+        tray: TrayInfo::default(),
     })
 }
 
@@ -297,4 +299,87 @@ pub fn monotonic_ms() -> i64 {
         libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
     }
     ts.tv_sec as i64 * 1000 + ts.tv_nsec as i64 / 1_000_000
+}
+
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayItemInfo {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub icon_path: Option<String>,
+    pub icon_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayInfo {
+    pub parsed: bool,
+    pub updated_ms: i64,
+    pub items: Vec<TrayItemInfo>,
+}
+
+impl TrayInfo {
+    pub fn is_fresh(&self, now_ms: i64) -> bool {
+        if !self.parsed || self.updated_ms <= 0 {
+            return false;
+        }
+        if now_ms >= self.updated_ms && now_ms - self.updated_ms > 10_000 {
+            return false;
+        }
+        true
+    }
+}
+
+pub fn parse_tray(text: &str) -> Option<TrayInfo> {
+    let root: serde_json::Value = serde_json::from_str(text).ok()?;
+    if !root.is_object() {
+        return None;
+    }
+    let updated_ms = root.get("updated_ms").and_then(|v| v.as_i64()).unwrap_or(0);
+    let mut items = Vec::new();
+    if let Some(arr) = root.get("items").and_then(|v| v.as_array()) {
+        for v in arr {
+            let id = v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            items.push(TrayItemInfo {
+                id,
+                title: v.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                status: v.get("status").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                icon_path: v.get("icon_path").and_then(|x| x.as_str()).map(|s| s.to_string()),
+                icon_name: v.get("icon_name").and_then(|x| x.as_str()).map(|s| s.to_string()),
+            });
+        }
+    }
+    Some(TrayInfo {
+        parsed: true,
+        updated_ms,
+        items,
+    })
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+
+    #[test]
+    fn parse_tray_items_and_defaults() {
+        let info = parse_tray(r#"{
+          "version": 1,
+          "updated_ms": 1234,
+          "items": [
+            {"id":"app","title":"App","status":"Active","icon_path":"/run/x/a.png","icon_name":"app"},
+            {"id":"attn","title":null,"status":"NeedsAttention"},
+            {"id":""}
+          ]
+        }"#).unwrap();
+        assert!(info.parsed);
+        assert_eq!(info.updated_ms, 1234);
+        assert_eq!(info.items.len(), 2);
+        assert_eq!(info.items[0].icon_path.as_deref(), Some("/run/x/a.png"));
+        assert_eq!(info.items[1].title, "");
+        assert!(info.items[1].icon_path.is_none());
+        assert!(parse_tray("[]").is_none());
+    }
 }

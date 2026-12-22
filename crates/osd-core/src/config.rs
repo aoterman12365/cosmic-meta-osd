@@ -287,7 +287,7 @@ pub struct OsdConfig {
     pub osd_anchor: OsdAnchor,
 }
 
-pub const DEFAULT_LAYOUT: &[&str] = &["system", "separator", "workspaces", "separator", "media"];
+pub const DEFAULT_LAYOUT: &[&str] = &["system", "separator", "workspaces", "separator", "tray", "separator", "media"];
 
 impl Default for OsdConfig {
     fn default() -> Self {
