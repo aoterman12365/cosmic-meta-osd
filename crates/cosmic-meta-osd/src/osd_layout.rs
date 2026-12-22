@@ -31,6 +31,11 @@ pub(crate) fn build_preview(paths: &RuntimePaths, verbose: bool) -> PreviewState
             state.system = sys;
         }
     }
+    if let Some(t) = read_file_limited(&paths.runtime_dir.join("tray.json"), 4 * 1024 * 1024) {
+        if let Some(tray) = osd_core::parse_tray(&t) {
+            state.tray = tray;
+        }
+    }
     let mut icons = IconStore::new();
     if let Some(t) = read_file_limited(&paths.icons_path, 8 * 1024 * 1024) {
         icons.apply_icons_json(&t);
@@ -88,6 +93,7 @@ pub(crate) fn build_registry() -> WidgetRegistry {
     reg.register("separator", || Box::new(widget_separator::SeparatorWidget::new()));
     reg.register("media", || Box::new(widget_media::MediaWidget::new()));
     reg.register("system", || Box::new(widget_system::SystemWidget::new()));
+    reg.register("tray", || Box::new(widget_tray::TrayWidget::new()));
     reg
 }
 
