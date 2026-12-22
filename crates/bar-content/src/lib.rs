@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::ffi::CString;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Default)]
 struct TriggerState {
     baseline: Option<f32>,
     last_scalar: Option<f32>,
@@ -14,6 +13,23 @@ struct TriggerState {
     last_kind: Option<String>,
     cooldown_until: i64,
     initialized: bool,
+    temp_armed: bool,
+    temp_above_count: u32,
+}
+
+impl Default for TriggerState {
+    fn default() -> Self {
+        Self {
+            baseline: None,
+            last_scalar: None,
+            last_bool: None,
+            last_kind: None,
+            cooldown_until: 0,
+            initialized: false,
+            temp_armed: true,
+            temp_above_count: 0,
+        }
+    }
 }
 
 pub struct BarContent {
@@ -48,11 +64,40 @@ impl BarContent {
             let mut emit = false;
             let mut cooldown_ms = val_i64(ac, "cooldown_ms", default_cooldown(kind)).clamp(100, 60000);
             match kind {
-                "cpu" | "memory" | "temperature" => {
+                "temperature" => {
+                    if sys.temperature_available {
+                        let value = sys.temperature_c;
+                        let high_th = val_f32(ac, "high", 85.0);
+                        let hysteresis = val_f32(ac, "hysteresis", 5.0).max(0.0);
+                        let samples = val_i64(ac, "samples", 3).clamp(1, 20) as u32;
+                        is_danger = value >= high_th;
+                        if st.temp_armed {
+                            if value >= high_th {
+                                st.temp_above_count = st.temp_above_count.saturating_add(1);
+                                if st.temp_above_count >= samples {
+                                    if now_ms >= st.cooldown_until {
+                                        emit = true;
+                                        st.temp_armed = false;
+                                        st.temp_above_count = 0;
+                                        cooldown_ms = cooldown_ms.max(60000);
+                                        st.cooldown_until = now_ms + cooldown_ms;
+                                    } else {
+                                        st.temp_above_count = 0;
+                                    }
+                                }
+                            } else {
+                                st.temp_above_count = 0;
+                            }
+                        } else if value <= high_th - hysteresis {
+                            st.temp_armed = true;
+                            st.temp_above_count = 0;
+                        }
+                    }
+                }
+                "cpu" | "memory" => {
                     let (available, value) = match kind {
                         "cpu" => (sys.cpu_available, sys.cpu_percent),
-                        "memory" => (sys.memory_available, sys.memory_percent),
-                        _ => (sys.temperature_available, sys.temperature_c),
+                        _ => (sys.memory_available, sys.memory_percent),
                     };
                     if available {
                         let high_th = val_f32(ac, "high", default_high(kind));
@@ -146,7 +191,9 @@ impl BarContent {
             }
             self.danger.insert(kind.to_string(), is_danger);
             if emit {
-                st.cooldown_until = now_ms + cooldown_ms;
+                if kind != "temperature" {
+                    st.cooldown_until = now_ms + cooldown_ms;
+                }
                 let beat = self.beats.entry(kind.to_string()).or_insert(0);
                 *beat += 1;
             }
@@ -463,7 +510,7 @@ fn default_cooldown(kind: &str) -> i64 {
     match kind {
         "cpu" => 4500,
         "memory" => 7000,
-        "temperature" => 6000,
+        "temperature" => 60000,
         "battery" => 2500,
         "network" => 2000,
         "volume" => 450,

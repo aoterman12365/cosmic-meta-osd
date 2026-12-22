@@ -186,9 +186,10 @@
       "prefix": "",
       "suffix": "",
       "alert": {
-        "high": 82,
-        "delta": 6,
-        "cooldown_ms": 6000
+        "high": 85,
+        "hysteresis": 5,
+        "samples": 3,
+        "cooldown_ms": 60000
       },
       "icon": "T",
       "slots": 4
