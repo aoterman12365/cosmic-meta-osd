@@ -197,6 +197,8 @@ impl Default for CenterAlertConfig {
 pub struct CapsuleCurve {
     pub enabled: bool,
     pub curve_x: f32,
+    pub origin_x: f32,
+    pub origin_y: f32,
     pub control: [f32; 4],
 }
 
@@ -205,6 +207,8 @@ impl Default for CapsuleCurve {
         Self {
             enabled: true,
             curve_x: 16.0,
+            origin_x: 0.0,
+            origin_y: 0.0,
             control: [0.55, 0.0, 0.35, 1.0],
         }
     }
@@ -224,6 +228,8 @@ impl Default for CapsuleCurves {
             center: CapsuleCurve {
                 enabled: true,
                 curve_x: 12.0,
+                origin_x: 0.0,
+                origin_y: 0.0,
                 control: [0.50, 0.0, 0.35, 1.0],
             },
             right: CapsuleCurve::default(),
@@ -234,6 +240,8 @@ impl Default for CapsuleCurves {
 fn parse_curve_object(v: &Value, dst: &mut CapsuleCurve) {
     dst.enabled = val_bool(Some(v), "enabled", dst.enabled);
     dst.curve_x = val_f32(Some(v), "curve_x", dst.curve_x);
+    dst.origin_x = val_f32(Some(v), "origin_x", dst.origin_x);
+    dst.origin_y = val_f32(Some(v), "origin_y", dst.origin_y);
     parse_bezier(v.get("control"), &mut dst.control);
 }
 
@@ -772,7 +780,9 @@ pub fn parse_config(text: &str) -> OsdConfig {
         &mut c.bar.capsule_curves.center,
         &mut c.bar.capsule_curves.right,
     ] {
-        cv.curve_x = cv.curve_x.clamp(0.0, 64.0);
+        cv.curve_x = cv.curve_x.clamp(0.0, 128.0);
+        cv.origin_x = cv.origin_x.clamp(-64.0, 64.0);
+        cv.origin_y = cv.origin_y.clamp(-64.0, 64.0);
         cv.control[0] = cv.control[0].clamp(0.0, 1.0);
         cv.control[1] = cv.control[1].clamp(0.0, 1.0);
         cv.control[2] = cv.control[2].clamp(0.0, 1.0);

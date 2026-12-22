@@ -356,15 +356,22 @@ impl BarModel {
             .as_ref()
             .map(|l| (l.pill_left_offset, l.pill_left_offset + l.body_w))
             .unwrap_or((0.0, 0.0));
+        let center_by = cfg.bar.anchor_y - body_h * 0.5;
+        let center_cx = if center_by < 0.0 {
+            let cv = &cfg.bar.capsule_curves.center;
+            if cv.enabled {
+                (cfg.px(cv.curve_x) - cfg.px(cv.origin_x)).max(0.0)
+            } else { 0.0 }
+        } else { 0.0 };
         if ca.enabled {
-            let max_half = (cfg.px(ca.max_width) * 0.5)
-                .max(left_ext.abs())
-                .max(right_ext.abs());
+            let max_half = (cfg.px(ca.max_width) * 0.5 + center_cx)
+                .max(left_ext.abs() + center_cx)
+                .max(right_ext.abs() + center_cx);
             self.center_span_w = (max_half * 2.0).ceil();
             let expanded_h = (body_h * ca.scale + cfg.px(ca.height_extra)).max(body_h);
             self.center_extra_h = (expanded_h - body_h).max(0.0);
         } else {
-            self.center_span_w = (left_ext.abs().max(right_ext.abs()) * 2.0).ceil();
+            self.center_span_w = ((left_ext.abs().max(right_ext.abs()) + center_cx) * 2.0).ceil();
             self.center_extra_h = 0.0;
         }
 
@@ -686,8 +693,9 @@ struct IslandRegion {
     xr: f32,
     bx0: f32,
     bx1: f32,
+    y0: f32,
     h: f32,
-    cx: f32,
+    dx: f32,
     control: [f32; 4],
 }
 
@@ -699,45 +707,59 @@ fn curve_for(cfg: &OsdConfig, side: usize) -> &osd_core::config::CapsuleCurve {
     }
 }
 
+fn curve_extent(cfg: &OsdConfig, side: usize, by: f32) -> f32 {
+    if by >= 0.0 {
+        return 0.0;
+    }
+    let c = curve_for(cfg, side);
+    if !c.enabled {
+        return 0.0;
+    }
+    (cfg.px(c.curve_x) - cfg.px(c.origin_x)).max(0.0)
+}
+
 fn island_region(cfg: &OsdConfig, side: usize, bx: f32, by: f32, bw: f32, bh: f32) -> Option<IslandRegion> {
     if by >= 0.0 {
         return None;
     }
     let curve = curve_for(cfg, side);
-    if !curve.enabled || curve.curve_x <= 0.01 {
+    if !curve.enabled {
         return None;
     }
-    let cx = cfg.px(curve.curve_x);
+    let dx = cfg.px(curve.curve_x) - cfg.px(curve.origin_x);
+    if dx <= 0.01 {
+        return None;
+    }
     let h = by + bh;
     if h <= 0.0 {
         return None;
     }
+    let y0 = cfg.px(curve.origin_y);
     Some(IslandRegion {
-        xl: bx - cx,
-        xr: bx + bw + cx,
+        xl: bx - dx,
+        xr: bx + bw + dx,
         bx0: bx,
         bx1: bx + bw,
+        y0,
         h,
-        cx,
+        dx,
         control: curve.control,
     })
 }
 
-/// Boundary curve y(x) for the left corner, x_local in [0, cx].
-/// p0=(0,0), p3=(cx,H), controls normalized inside the (cx,H) box.
+/// Corner curve local y at distance x_local from its top origin (0..dx).
 fn corner_curve_y(r: &IslandRegion, x_local: f32) -> f32 {
-    let x_local = x_local.clamp(0.0, r.cx);
-    let p0x = 0.0f32;
-    let p1x = r.control[0] * r.cx;
-    let p2x = r.control[2] * r.cx;
-    let p3x = r.cx;
+    let x_local = x_local.clamp(0.0, r.dx);
+    let dy = r.h - r.y0;
+    let p1x = r.control[0] * r.dx;
+    let p2x = r.control[2] * r.dx;
+    let p3x = r.dx;
     let mut lo = 0.0f32;
     let mut hi = 1.0f32;
-    for _ in 0..14 {
+    for _ in 0..16 {
         let s = 0.5 * (lo + hi);
         let os = 1.0 - s;
-        let x = os * os * os * p0x
-            + 3.0 * os * os * s * p1x
+        let x = 3.0 * os * os * s * p1x
             + 3.0 * os * s * s * p2x
             + s * s * s * p3x;
         if x < x_local {
@@ -748,10 +770,11 @@ fn corner_curve_y(r: &IslandRegion, x_local: f32) -> f32 {
     }
     let s = 0.5 * (lo + hi);
     let os = 1.0 - s;
-    let y = 3.0 * os * os * s * (r.control[1] * r.h)
-        + 3.0 * os * s * s * (r.control[3] * r.h)
-        + s * s * s * r.h;
-    y.clamp(0.0, r.h)
+    let y = r.y0
+        + 3.0 * os * os * s * (r.control[1] * dy)
+        + 3.0 * os * s * s * (r.control[3] * dy)
+        + s * s * s * dy;
+    y
 }
 
 fn region_boundary_y(r: &IslandRegion, x: f32) -> Option<f32> {
@@ -778,14 +801,14 @@ fn region_sd(r: &IslandRegion, x: f32, y: f32) -> f32 {
     if let Some(yb) = region_boundary_y(r, x) {
         let dy = y - yb;
         if dx <= 0.0 {
-            return dy.max(-1.0e6);
+            return dy;
         }
         if dy > 0.0 {
             return (dx * dx + dy * dy).sqrt();
         }
         return dx;
     }
-    let yb = if x < r.xl { corner_curve_y(r, 0.0) } else { corner_curve_y(r, 0.0) };
+    let yb = corner_curve_y(r, 0.0);
     let dy = (y - yb).max(0.0);
     (dx * dx + dy * dy).sqrt()
 }

@@ -1330,6 +1330,21 @@ impl App {
         let _ = self.conn.flush();
     }
 
+    fn bar_curve_extent(&self, side: usize, body_y: f32) -> f32 {
+        if body_y >= 0.0 {
+            return 0.0;
+        }
+        let curve = match side {
+            osd_bar::SIDE_LEFT => &self.cfg.bar.capsule_curves.left,
+            osd_bar::SIDE_CENTER => &self.cfg.bar.capsule_curves.center,
+            _ => &self.cfg.bar.capsule_curves.right,
+        };
+        if !curve.enabled {
+            return 0.0;
+        }
+        (self.cfg.px(curve.curve_x) - self.cfg.px(curve.origin_x)).max(0.0)
+    }
+
     fn sync_bar_surfaces(&mut self, qh: &QueueHandle<Self>, now_ms: i64) {
         let should_show = self.cfg.bar.enabled
             && !(self.cfg.bar.hide_on_fullscreen && self.state.fullscreen);
@@ -1382,16 +1397,22 @@ impl App {
                 Some(layout) => {
                     let body_w = layout.body_w;
                     let (sw, sh, ml) = match side {
-                        osd_bar::SIDE_LEFT => (
-                            left_offset + body_w + spad,
-                            body_y + layout.body_h + spad,
-                            0i32,
-                        ),
-                        osd_bar::SIDE_RIGHT => (
-                            spad + body_w + right_offset,
-                            body_y + layout.body_h + spad,
-                            0i32,
-                        ),
+                        osd_bar::SIDE_LEFT => {
+                            let ext = self.bar_curve_extent(side, body_y);
+                            (
+                                left_offset + body_w + ext + spad,
+                                body_y + layout.body_h + spad,
+                                0i32,
+                            )
+                        }
+                        osd_bar::SIDE_RIGHT => {
+                            let ext = self.bar_curve_extent(side, body_y);
+                            (
+                                spad + body_w + right_offset + ext,
+                                body_y + layout.body_h + spad,
+                                0i32,
+                            )
+                        }
                         _ => {
                             let span = center_span.max(body_w);
                             let gx = ax - span / 2.0;
@@ -1469,18 +1490,24 @@ impl App {
             let center_span = model.center_span_w();
             let center_extra = model.center_extra_h();
             let (sw, sh, bx, by) = match side {
-                osd_bar::SIDE_LEFT => (
-                    left_offset + body_w + spad,
-                    body_y + layout.body_h + spad,
-                    left_offset,
-                    body_y,
-                ),
-                osd_bar::SIDE_RIGHT => (
-                    spad + body_w + right_offset,
-                    body_y + layout.body_h + spad,
-                    spad,
-                    body_y,
-                ),
+                osd_bar::SIDE_LEFT => {
+                    let ext = self.bar_curve_extent(side, body_y);
+                    (
+                        left_offset + body_w + ext + spad,
+                        body_y + layout.body_h + spad,
+                        left_offset,
+                        body_y,
+                    )
+                }
+                osd_bar::SIDE_RIGHT => {
+                    let ext = self.bar_curve_extent(side, body_y);
+                    (
+                        spad + body_w + right_offset + ext,
+                        body_y + layout.body_h + spad,
+                        spad + ext,
+                        body_y,
+                    )
+                }
                 _ => {
                     let span = center_span.max(body_w);
                     let body_y = ay - (layout.body_h + center_extra) / 2.0;

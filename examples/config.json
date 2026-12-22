@@ -282,7 +282,9 @@
           0.0,
           0.35,
           1.0
-        ]
+        ],
+        "origin_x": 0,
+        "origin_y": 0
       },
       "center": {
         "enabled": true,
@@ -292,7 +294,9 @@
           0.0,
           0.35,
           1.0
-        ]
+        ],
+        "origin_x": 0,
+        "origin_y": 0
       },
       "right": {
         "enabled": true,
@@ -302,7 +306,9 @@
           0.0,
           0.35,
           1.0
-        ]
+        ],
+        "origin_x": 0,
+        "origin_y": 0
       }
     }
   },
