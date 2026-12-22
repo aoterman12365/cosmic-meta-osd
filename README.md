@@ -190,7 +190,7 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | Soft shadow toggle, transparent padding and opacity |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
 | `font_size` | `12` | Default bar widget font size |
-| `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["clock"]` / `["volume","network","battery"]` | Widget lists for each slot; move widgets freely or leave slots empty; the center hotspot always stays available |
+| `left` / `center` / `right` | `["cpu","memory","temperature","network"]` / `["clock"]` / `["bar-workspaces","volume","battery"]` | Widget lists for each slot; WiFi sits left of the center island and compact workspaces sit right of it; move widgets freely or leave slots empty; the center hotspot always stays available |
 | `center_alert` | see below | Top-level `center_alert` config controls the center-island event alert |
 
 `center_alert`:
@@ -200,6 +200,8 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `enabled` | `true` | Enable the center-island event alert |
 | `expand_duration_ms` / `hold_ms` / `collapse_duration_ms` | `200` / `850` / `260` | Expansion, hold and collapse durations (ms) |
 | `max_width` / `padding_x` | `230` / `14` | Maximum expanded center width and horizontal text padding |
+| `scale` | `1.18` | Overall expansion scale applied to width and height (capped by `max_width`) |
+| `expand_curve` / `collapse_curve` | `[0.22,1,0.36,1]` / `[0.4,0,0.2,1]` | Cubic-bezier easing for expand/collapse; supports `[x1,y1,x2,y2]` or `"cubic-bezier(...)"` |
 | `height_extra` | `4` | Extra height while expanded (logical px, centered) |
 | `clock_fade_ms` | `120` | Clock fade time |
 | `cooldown_ms` | `500` | Event throttle to avoid rapid jitter |
@@ -223,8 +225,8 @@ Bar widgets are configured under `widgets.<name>` in the same table as OSD widge
 
 - `clock`: `format` accepts `strftime`-style strings (`%H:%M`, `%S`, ...); refreshes per second when `%S` is present, otherwise per minute.
 - `network`: draws an umbrella-shaped WiFi icon by default (`show_label=false`) instead of `WLAN` text; set `show_label=true` to restore text. Supports `wifi_label`, `ethernet_label`, `other_label`, `offline_label`, `unavailable_label`, `show_rate`, `rate_suffix`, `prefix`/`suffix`, `font_size`, `text_color`.
-- `volume`: `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
-- `battery` / `temperature` / `cpu` / `memory`: `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`.
+- `volume`: draws a speaker icon + number by default, with no `%` suffix (`suffix=""`); supports `show_icon`, `icon_scale`, `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
+- `battery` / `temperature` / `cpu` / `memory`: draw a corresponding icon left of the number (battery/thermometer/chip/RAM); `memory` uses `used_gb` with unit `G` (`suffix="G"`, `decimals=1`) instead of percent; supports `show_icon`/`icon_scale`, `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`. Compact `bar-workspaces` supports `label_mode`, `label_separator`, `font_size`, `show_empty`, `active_bg_color`/`active_border_color`.
 Trigger a center-island alert manually for testing:
 
 ```bash

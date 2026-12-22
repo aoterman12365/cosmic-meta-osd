@@ -160,7 +160,7 @@
     },
     "volume": {
       "prefix": "",
-      "suffix": "%",
+      "suffix": "",
       "alert": {
         "cooldown_ms": 450
       }
@@ -193,13 +193,15 @@
     },
     "memory": {
       "prefix": "",
-      "suffix": "%",
+      "suffix": "G",
       "alert": {
         "high": 88,
         "delta": 6,
         "cooldown_ms": 7000
-      }
-    }
+      },
+      "decimals": 1
+    },
+    "bar-workspaces": {}
   },
   "hot_edge": {
     "enabled": true,
@@ -229,14 +231,15 @@
     "left": [
       "cpu",
       "memory",
-      "temperature"
+      "temperature",
+      "network"
     ],
     "center": [
       "clock"
     ],
     "right": [
+      "bar-workspaces",
       "volume",
-      "network",
       "battery"
     ],
     "anchor_x": "center",
@@ -265,6 +268,19 @@
     "height_extra": 4,
     "clock_fade_ms": 120,
     "cooldown_ms": 500,
-    "danger_color": "#ff6b6b"
+    "danger_color": "#ff6b6b",
+    "scale": 1.18,
+    "expand_curve": [
+      0.22,
+      1.0,
+      0.36,
+      1.0
+    ],
+    "collapse_curve": [
+      0.4,
+      0.0,
+      0.2,
+      1.0
+    ]
   }
 }

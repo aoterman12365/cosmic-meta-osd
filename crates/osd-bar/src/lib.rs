@@ -212,7 +212,8 @@ impl BarModel {
                 .map(|l| l.body_w)
                 .unwrap_or(0.0);
             self.center_span_w = normal_center.max(cfg.px(ca.max_width).ceil());
-            self.center_extra_h = cfg.px(ca.height_extra).max(0.0);
+            let expanded_h = (body_h * ca.scale + cfg.px(ca.height_extra)).max(body_h);
+            self.center_extra_h = (expanded_h - body_h).max(0.0);
         } else {
             self.center_span_w = self.layouts[SIDE_CENTER]
                 .as_ref()
@@ -523,8 +524,8 @@ impl BarModel {
             } else {
                 0.0
             };
-            let ease_out = 1.0 - (1.0 - exp) * (1.0 - exp);
-            let ease_in = col * col * (3.0 - 2.0 * col);
+            let ease_out = cubic_bezier(exp, ca.expand_curve).clamp(0.0, 1.0);
+            let ease_in = cubic_bezier(col, ca.collapse_curve).clamp(0.0, 1.0);
             let open = (ease_out * (1.0 - ease_in)).clamp(0.0, 1.0);
             if open > 0.001 {
                 target_text = Some((alert.text.clone(), alert.color, open));
@@ -533,12 +534,16 @@ impl BarModel {
         let (pill_w, pill_h) = if let Some((t, _, o)) = &target_text {
             let size = cfg.px(cfg.bar.font_size);
             let (tw, _) = text.measure(t, size, WEIGHT_SEMIBOLD, &cfg.font_family, None);
-            let target_w = (tw + 2.0 * cfg.px(ca.padding_x))
-                .max(normal_w + cfg.px(16.0))
-                .min(cfg.px(ca.max_width).max(normal_w));
+            let base_w = (tw + 2.0 * cfg.px(ca.padding_x)).max(normal_w + cfg.px(16.0));
+            let target_w = (base_w * ca.scale)
+                .min(cfg.px(ca.max_width).max(normal_w + cfg.px(16.0)))
+                .max(normal_w);
+            let target_h = (body_h * ca.scale + cfg.px(ca.height_extra)).max(body_h);
+            let normal_h = (body_h + extra_h - (target_h - body_h) - cfg.px(ca.height_extra)).max(0.0);
+            let _ = normal_h;
             (
                 normal_w + (target_w - normal_w) * o,
-                body_h + extra_h * o,
+                target_h - (target_h - body_h) * (1.0 - o),
             )
         } else {
             (normal_w, body_h)
@@ -599,6 +604,46 @@ impl BarModel {
             }
         }
     }
+}
+
+fn cubic_bezier(x: f32, p: [f32; 4]) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    let (x1, y1, x2, y2) = (p[0].clamp(0.0, 1.0), p[1], p[2].clamp(0.0, 1.0), p[3]);
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let bx = |s: f32| 3.0 * (1.0 - s) * (1.0 - s) * s * x1
+        + 3.0 * (1.0 - s) * s * s * x2
+        + s * s * s;
+    let dbx = |s: f32| {
+        3.0 * (1.0 - s) * (1.0 - s) * x1
+            + 6.0 * (1.0 - s) * s * (x2 - x1)
+            + 3.0 * s * s * (1.0 - x2)
+    };
+    let mut lo = 0.0f32;
+    let mut hi = 1.0f32;
+    let mut s = x;
+    for _ in 0..10 {
+        let f = bx(s) - x;
+        if f.abs() < 1e-4 {
+            break;
+        }
+        if f > 0.0 {
+            hi = s;
+        } else {
+            lo = s;
+        }
+        let d = dbx(s);
+        let next = if d.abs() > 1e-5 { s - f / d } else { (lo + hi) * 0.5 };
+        s = if next > lo && next < hi { next } else { (lo + hi) * 0.5 };
+    }
+    let by = 3.0 * (1.0 - s) * (1.0 - s) * s * y1
+        + 3.0 * (1.0 - s) * s * s * y2
+        + s * s * s;
+    by.clamp(0.0, 1.0)
 }
 
 fn default_delta(kind: &str) -> f32 {

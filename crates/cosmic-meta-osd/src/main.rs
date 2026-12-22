@@ -257,6 +257,7 @@ fn build_registry() -> WidgetRegistry {
     reg.register("temperature", widget_metrics::temperature);
     reg.register("cpu", widget_metrics::cpu);
     reg.register("memory", widget_metrics::memory);
+    reg.register("bar-workspaces", || Box::new(widget_bar_workspaces::BarWorkspacesWidget::new()));
     reg
 }
 
@@ -1057,14 +1058,15 @@ impl App {
         }
     }
 
-    fn on_bar_hot_enter(&mut self) {
+    fn on_bar_hot_enter(&mut self, qh: &QueueHandle<Self>) {
         self.pointer_target = PointerTarget::BarHot;
         self.pointer_on_bar_hot = true;
         self.hide_at = None;
+        self.refresh_bar_hotspot(qh);
         self.log("pointer enter bar hotspot");
     }
 
-    fn on_bar_hot_leave(&mut self) {
+    fn on_bar_hot_leave(&mut self, qh: &QueueHandle<Self>) {
         self.pointer_on_bar_hot = false;
         if self.pointer_target == PointerTarget::BarHot {
             self.pointer_target = if self.pointer_inside_osd {
@@ -1075,6 +1077,7 @@ impl App {
                 PointerTarget::None
             };
         }
+        self.refresh_bar_hotspot(qh);
         if !self.meta_visible
             && self.hot_shown
             && !self.pointer_inside_osd
@@ -1084,6 +1087,55 @@ impl App {
             let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
             self.hide_at = Some(monotonic_ms() + delay);
         }
+    }
+
+    fn refresh_bar_hotspot(&mut self, qh: &QueueHandle<Self>) {
+        let Some(hs) = self.bar_hotspot.as_ref() else {
+            return;
+        };
+        let d = hs.req_d;
+        let hovered = self.pointer_on_bar_hot;
+        let alpha = if hovered { 0.95 } else { self.cfg.bar.dot_opacity };
+        let mut pixels = Vec::new();
+        if let Some(mut canvas) = Canvas::new(d as f32, d as f32) {
+            canvas.clear();
+            let c = d as f32 * 0.5;
+            if alpha > 0.0 {
+                if hovered {
+                    canvas.fill_circle(c, c, 4.2, osd_core::Rgba::new(1.0, 1.0, 1.0, 0.16));
+                    canvas.stroke_circle(c, c, 3.4, osd_core::Rgba::new(1.0, 1.0, 1.0, 0.28), 1.0);
+                }
+                canvas.fill_circle(
+                    c,
+                    c,
+                    if hovered { 2.4 } else { 1.6 },
+                    osd_core::Rgba::new(1.0, 1.0, 1.0, alpha),
+                );
+            }
+            canvas.to_argb8888(&mut pixels);
+        }
+        let pw = (d * RENDER_SCALE).max(1);
+        let ph = (d * RENDER_SCALE).max(1);
+        let buffer = if pixels.len() == (pw * ph * 4) as usize {
+            self.make_shm_buffer(qh, pw, ph, &pixels)
+        } else {
+            None
+        };
+        if let Some(hs) = self.bar_hotspot.as_mut() {
+            if let Some(old) = hs.buffer.take() {
+                old.buffer.destroy();
+                unsafe {
+                    libc::munmap(old.ptr as *mut libc::c_void, old.len);
+                }
+            }
+            if let Some(buf) = &buffer {
+                hs.surface.attach(Some(&buf.buffer), 0, 0);
+                hs.surface.damage_buffer(0, 0, buf.pw as i32, buf.ph as i32);
+                hs.surface.commit();
+            }
+            hs.buffer = buffer;
+        }
+        let _ = self.conn.flush();
     }
 
     fn on_bar_hot_click(&mut self) {
@@ -1960,7 +2012,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         event: wl_pointer::Event,
         _data: &(),
         _conn: &Connection,
-        _qh: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         match event {
             wl_pointer::Event::Enter {
@@ -1991,7 +2043,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                     .map(|h| h.surface.id() == surface.id())
                     .unwrap_or(false)
                 {
-                    state.on_bar_hot_enter();
+                    state.on_bar_hot_enter(qh);
                 } else if state
                     .bar_islands
                     .iter()
@@ -2026,7 +2078,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                     .map(|h| h.surface.id() == surface.id())
                     .unwrap_or(false)
                 {
-                    state.on_bar_hot_leave();
+                    state.on_bar_hot_leave(qh);
                 } else if state.pointer_target == PointerTarget::BarOther {
                     state.pointer_target = PointerTarget::None;
                 }

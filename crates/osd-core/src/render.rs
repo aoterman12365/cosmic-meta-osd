@@ -141,6 +141,21 @@ impl Canvas {
         }
     }
 
+    pub fn fill_polygon(&mut self, points: &[(f32, f32)], color: Rgba) {
+        if points.len() < 3 {
+            return;
+        }
+        let mut pb = PathBuilder::new();
+        pb.move_to(points[0].0, points[0].1);
+        for (x, y) in &points[1..] {
+            pb.line_to(*x, *y);
+        }
+        pb.close();
+        if let Some(path) = pb.finish() {
+            self.fill_path(&path, color);
+        }
+    }
+
     pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, color: Rgba) {
         if r <= 0.0 {
             return;

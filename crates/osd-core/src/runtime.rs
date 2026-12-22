@@ -108,6 +108,8 @@ pub struct SystemInfo {
     pub cpu_percent: f32,
     pub memory_available: bool,
     pub memory_percent: f32,
+    pub memory_used_gb: f32,
+    pub memory_total_gb: f32,
     pub network_available: bool,
     pub network_connected: bool,
     pub network_kind: String,
@@ -179,6 +181,8 @@ pub fn parse_system(text: &str) -> Option<SystemInfo> {
         cpu_percent: j_f32(cpu, "percent", 0.0).clamp(0.0, 100.0),
         memory_available: j_bool(memory, "available", false),
         memory_percent: j_f32(memory, "percent", 0.0).clamp(0.0, 100.0),
+        memory_used_gb: j_f32(memory, "used_gb", 0.0).max(0.0),
+        memory_total_gb: j_f32(memory, "total_gb", 0.0).max(0.0),
         network_available: j_bool(network, "available", false),
         network_connected: j_bool(network, "connected", false),
         network_kind: network

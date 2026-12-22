@@ -63,6 +63,37 @@ impl Default for OsdColors {
     }
 }
 
+fn parse_bezier(v: Option<&Value>, dst: &mut [f32; 4]) {
+    let Some(v) = v else { return };
+    let vals: Option<Vec<f32>> = match v {
+        Value::Array(arr) if arr.len() == 4 => {
+            Some(arr.iter().filter_map(|x| x.as_f64().map(|n| n as f32)).collect())
+        }
+        Value::String(s) => {
+            let s = s.trim();
+            let inner = s
+                .strip_prefix("cubic-bezier(")
+                .and_then(|x| x.strip_suffix(')'))
+                .unwrap_or(s);
+            let nums: Vec<f32> = inner
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|p| !p.is_empty())
+                .filter_map(|p| p.parse::<f32>().ok())
+                .collect();
+            if nums.len() == 4 { Some(nums) } else { None }
+        }
+        _ => None,
+    };
+    if let Some(nums) = vals {
+        if nums.len() == 4 {
+            dst[0] = nums[0].clamp(0.0, 1.0);
+            dst[1] = nums[1].clamp(-2.0, 3.0);
+            dst[2] = nums[2].clamp(0.0, 1.0);
+            dst[3] = nums[3].clamp(-2.0, 3.0);
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum OsdAnchor {
     Legacy,
@@ -133,9 +164,12 @@ pub struct CenterAlertConfig {
     pub collapse_ms: i64,
     pub max_width: f32,
     pub padding_x: f32,
+    pub scale: f32,
     pub height_extra: f32,
     pub clock_fade_ms: i64,
     pub cooldown_ms: i64,
+    pub expand_curve: [f32; 4],
+    pub collapse_curve: [f32; 4],
     pub danger_color: Rgba,
 }
 
@@ -148,9 +182,12 @@ impl Default for CenterAlertConfig {
             collapse_ms: 260,
             max_width: 230.0,
             padding_x: 14.0,
+            scale: 1.18,
             height_extra: 4.0,
             clock_fade_ms: 120,
             cooldown_ms: 500,
+            expand_curve: [0.22, 1.0, 0.36, 1.0],
+            collapse_curve: [0.4, 0.0, 0.2, 1.0],
             danger_color: Rgba::new(0xff as f32 / 255.0, 0x6b as f32 / 255.0, 0x6b as f32 / 255.0, 1.0),
         }
     }
@@ -529,7 +566,10 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.center_alert.collapse_ms = val_i64(ca_opt, "collapse_duration_ms", c.center_alert.collapse_ms);
         c.center_alert.max_width = val_f32(ca_opt, "max_width", c.center_alert.max_width);
         c.center_alert.padding_x = val_f32(ca_opt, "padding_x", c.center_alert.padding_x);
+        c.center_alert.scale = val_f32(ca_opt, "scale", c.center_alert.scale);
         c.center_alert.height_extra = val_f32(ca_opt, "height_extra", c.center_alert.height_extra);
+        parse_bezier(ca.get("expand_curve"), &mut c.center_alert.expand_curve);
+        parse_bezier(ca.get("collapse_curve"), &mut c.center_alert.collapse_curve);
         c.center_alert.clock_fade_ms = val_i64(ca_opt, "clock_fade_ms", c.center_alert.clock_fade_ms);
         c.center_alert.cooldown_ms = val_i64(ca_opt, "cooldown_ms", c.center_alert.cooldown_ms);
         if let Some(s) = ca.get("danger_color").and_then(|v| v.as_str()).and_then(parse_color) {
@@ -630,6 +670,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.center_alert.collapse_ms = c.center_alert.collapse_ms.clamp(0, 5000);
     c.center_alert.max_width = c.center_alert.max_width.clamp(40.0, 1024.0);
     c.center_alert.padding_x = c.center_alert.padding_x.clamp(0.0, 128.0);
+    c.center_alert.scale = c.center_alert.scale.clamp(0.5, 4.0);
     c.center_alert.height_extra = c.center_alert.height_extra.clamp(0.0, 64.0);
     c.center_alert.clock_fade_ms = c.center_alert.clock_fade_ms.clamp(0, 2000);
     c.center_alert.cooldown_ms = c.center_alert.cooldown_ms.clamp(0, 10000);
