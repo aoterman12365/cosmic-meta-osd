@@ -80,7 +80,7 @@ impl Widget for VolumeWidget {
 
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let size = self.size(env.cfg);
-        let color = self.text_color.unwrap_or(env.cfg.colors.text);
+        let color = self.text_color.unwrap_or(env.cfg.bar.text_color);
         let (_, th) = env.text.measure(
             &self.text,
             size,

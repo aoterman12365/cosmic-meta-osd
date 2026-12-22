@@ -185,10 +185,13 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `border_width` | `0` | 边框宽度；默认无边框 |
 | `opacity` | `1.0` | 整体透明度倍率 |
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | 浮动块背景/边框颜色 |
-| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `6` / `0.28` | 软阴影开关、额外透明边距与透明度 |
+| `text_color` | `rgba(255,255,255,0.92)` | bar 文字默认颜色；单个 widget 仍可用 `widgets.<name>.text_color` 覆盖 |
+| `edge_feather` / `edge_min_alpha` | `10` / `0.15` | 灵动岛边缘羽化宽度（逻辑像素）和边缘最低背景透明度比例 |
+| `meniscus_enabled` / `meniscus_height` / `meniscus_strength` | `true` / `14` / `7` | 顶部刘海/表面张力黏附：当灵动岛越过屏幕上边缘时，只对边缘和阴影轮廓做左右对称的外扩弯月面，不改变内容布局，无重力下垂 |
+| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | 软阴影开关、额外透明边距与透明度 |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
 | `font_size` | `12` | bar widget 默认字体大小 |
-| `left` / `center` / `right` | `["network","volume"]` / `["clock"]` / `["battery","temperature","cpu","memory"]` | 三组 widget 列表；可任意移动或留空，中心点击热区始终存在 |
+| `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["clock"]` / `["volume","network","battery"]` | 三组 widget 列表；可任意移动或留空，中心点击热区始终存在 |
 | `ripple.*` | 见下 | 波纹全局参数（组件可在 `widgets.<name>.ripple` 中单独覆盖） |
 
 `bar.ripple`：
@@ -204,6 +207,7 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `decay_ms` | `1500` | 时间振幅衰减时间常数（毫秒） |
 | `space_decay` | `650` | 空间振幅衰减距离（逻辑像素） |
 | `duration_ms` | `4500` | 单次波纹最长存活时间 |
+| `stop_fade_ms` | `1200` | 停止前平滑淡出时长（毫秒，20–15000）；使用 smoothstep 阻尼收尾，避免波纹突然消失，也可在组件 `ripple.stop_fade_ms` 单独覆盖 |
 | `opacity` | `0.55` | 波纹面整体透明度 |
 | `fps` | `30` | 仅有活动波纹时的动画帧率；无波纹时彻底停止动画定时器 |
 | `frequency` | `6.8` | 波的时间频率（Hz）；相位按 `k·r − 2π·f·t` 流动，和空间波长共同决定外扩速度 |
@@ -225,10 +229,10 @@ bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表�
 ```
 
 - `clock`：`format` 支持 `strftime` 风格（`%H:%M`、`%S` 等）；`%S` 时按秒刷新，否则按分钟刷新。
-- `network`：`wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
+- `network`：默认只绘制 wifi 伞形信号图标（`show_label=false`），不再显示 `WLAN` 文字；可用 `show_label=true` 恢复文字，或配置 `wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
 - `volume`：`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
 - `battery` / `temperature` / `cpu` / `memory`：`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。
-- 每个会变化的信息 widget 可写 `ripple` 子对象，单独覆盖波纹参数：`enabled`、`color_low`、`color_high`、`color`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed`、`wavelength`、`frequency`、`decay_ms`、`space_decay`、`duration_ms`、`wavelength_min_nm` / `wavelength_max_nm`（或 `spectrum_min_nm` / `spectrum_max_nm`）、`wavelength_time_growth`、`wavelength_space_growth`、`cross_islands`，以及兼容的 `speed_scale` / `wavelength_scale` / `decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹是俯视二维圆形扩散波面，高度连续映射到光谱颜色，叠加时按颜色混合。
+- 每个会变化的信息 widget 可写 `ripple` 子对象，单独覆盖波纹参数：`enabled`、`color_low`、`color_high`、`color`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed`、`wavelength`、`frequency`、`decay_ms`、`space_decay`、`duration_ms`、`stop_fade_ms`、`wavelength_min_nm` / `wavelength_max_nm`（或 `spectrum_min_nm` / `spectrum_max_nm`）、`wavelength_time_growth`、`wavelength_space_growth`、`cross_islands`，以及兼容的 `speed_scale` / `wavelength_scale` / `decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹是俯视二维圆形扩散波面，高度连续映射到光谱颜色，叠加时按颜色混合。
 
 手动触发某个组件的波纹（测试用）：
 

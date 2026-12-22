@@ -122,6 +122,7 @@ pub struct BarRippleConfig {
     pub decay_ms: f32,
     pub space_decay: f32,
     pub duration_ms: f32,
+    pub stop_fade_ms: f32,
     pub opacity: f32,
     pub fps: u32,
     pub frequency: f32,
@@ -142,6 +143,7 @@ impl Default for BarRippleConfig {
             decay_ms: 1500.0,
             space_decay: 650.0,
             duration_ms: 4500.0,
+            stop_fade_ms: 1200.0,
             opacity: 0.55,
             fps: 30,
             frequency: 6.8,
@@ -180,6 +182,12 @@ pub struct BarConfig {
     pub radius: f32,
     pub border_width: f32,
     pub opacity: f32,
+    pub text_color: Rgba,
+    pub edge_feather: f32,
+    pub edge_min_alpha: f32,
+    pub meniscus_enabled: bool,
+    pub meniscus_height: f32,
+    pub meniscus_strength: f32,
     pub shadow: bool,
     pub shadow_pad: f32,
     pub shadow_opacity: f32,
@@ -209,22 +217,23 @@ impl Default for BarConfig {
             radius: 14.0,
             border_width: 0.0,
             opacity: 1.0,
+            text_color: Rgba::new(1.0, 1.0, 1.0, 0.92),
+            edge_feather: 10.0,
+            edge_min_alpha: 0.15,
+            meniscus_enabled: true,
+            meniscus_height: 14.0,
+            meniscus_strength: 7.0,
             shadow: true,
-            shadow_pad: 6.0,
-            shadow_opacity: 0.28,
+            shadow_pad: 10.0,
+            shadow_opacity: 0.24,
             background: Rgba::new(18.0 / 255.0, 19.0 / 255.0, 24.0 / 255.0, 0.58),
             border: Rgba::new(1.0, 1.0, 1.0, 0.10),
             click_radius: 11.0,
             dot_opacity: 0.12,
             font_size: 12.0,
-            left: vec!["network".into(), "volume".into()],
+            left: vec!["cpu".into(), "memory".into(), "temperature".into()],
             center: vec!["clock".into()],
-            right: vec![
-                "battery".into(),
-                "temperature".into(),
-                "cpu".into(),
-                "memory".into(),
-            ],
+            right: vec!["volume".into(), "network".into(), "battery".into()],
             ripple: BarRippleConfig::default(),
         }
     }
@@ -563,6 +572,14 @@ pub fn parse_config(text: &str) -> OsdConfig {
         if let Some(s) = bar.get("border").and_then(|v| v.as_str()).and_then(parse_color) {
             c.bar.border = s;
         }
+        if let Some(s) = bar.get("text_color").and_then(|v| v.as_str()).and_then(parse_color) {
+            c.bar.text_color = s;
+        }
+        c.bar.edge_feather = val_f32(b, "edge_feather", c.bar.edge_feather);
+        c.bar.edge_min_alpha = val_f32(b, "edge_min_alpha", c.bar.edge_min_alpha);
+        c.bar.meniscus_enabled = val_bool(b, "meniscus_enabled", c.bar.meniscus_enabled);
+        c.bar.meniscus_height = val_f32(b, "meniscus_height", c.bar.meniscus_height);
+        c.bar.meniscus_strength = val_f32(b, "meniscus_strength", c.bar.meniscus_strength);
         let parse_slots = |key: &str, dst: &mut Vec<String>| {
             if let Some(arr) = bar.get(key).and_then(|v| v.as_array()) {
                 let list: Vec<String> = arr
@@ -591,6 +608,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
             c.bar.ripple.decay_ms = val_f32(r, "decay_ms", c.bar.ripple.decay_ms);
             c.bar.ripple.space_decay = val_f32(r, "space_decay", c.bar.ripple.space_decay);
             c.bar.ripple.duration_ms = val_f32(r, "duration_ms", c.bar.ripple.duration_ms);
+            c.bar.ripple.stop_fade_ms = val_f32(r, "stop_fade_ms", c.bar.ripple.stop_fade_ms);
             c.bar.ripple.opacity = val_f32(r, "opacity", c.bar.ripple.opacity);
             c.bar.ripple.fps = val_i64(r, "fps", c.bar.ripple.fps as i64) as u32;
             c.bar.ripple.frequency = val_f32(r, "frequency", c.bar.ripple.frequency);
@@ -657,6 +675,10 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.radius = c.bar.radius.clamp(0.0, 64.0);
     c.bar.border_width = c.bar.border_width.clamp(0.0, 8.0);
     c.bar.opacity = c.bar.opacity.clamp(0.0, 1.0);
+    c.bar.edge_feather = c.bar.edge_feather.clamp(0.0, 64.0);
+    c.bar.edge_min_alpha = c.bar.edge_min_alpha.clamp(0.0, 1.0);
+    c.bar.meniscus_height = c.bar.meniscus_height.clamp(0.0, 96.0);
+    c.bar.meniscus_strength = c.bar.meniscus_strength.clamp(0.0, 64.0);
     c.bar.shadow_pad = c.bar.shadow_pad.clamp(0.0, 48.0);
     c.bar.shadow_opacity = c.bar.shadow_opacity.clamp(0.0, 1.0);
     c.bar.click_radius = c.bar.click_radius.clamp(4.0, 64.0);
@@ -670,6 +692,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.ripple.decay_ms = c.bar.ripple.decay_ms.clamp(50.0, 30000.0);
     c.bar.ripple.space_decay = c.bar.ripple.space_decay.clamp(8.0, 4096.0);
     c.bar.ripple.duration_ms = c.bar.ripple.duration_ms.clamp(100.0, 60000.0);
+    c.bar.ripple.stop_fade_ms = c.bar.ripple.stop_fade_ms.clamp(20.0, 15000.0);
     c.bar.ripple.opacity = c.bar.ripple.opacity.clamp(0.0, 1.0);
     c.bar.ripple.fps = c.bar.ripple.fps.clamp(5, 60);
     c.bar.ripple.frequency = c.bar.ripple.frequency.clamp(0.05, 60.0);

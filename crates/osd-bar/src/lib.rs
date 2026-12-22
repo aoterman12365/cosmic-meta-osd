@@ -429,24 +429,7 @@ impl BarModel {
         let bw = layout.body_w;
         let bh = layout.body_h;
         let radius = cfg.px(cfg.bar.radius).min(bw / 2.0).min(bh / 2.0);
-        if cfg.bar.shadow && cfg.bar.shadow_opacity > 0.0 && spad > 0.5 {
-            let steps = spad.ceil().max(1.0) as i32;
-            for i in (0..steps).rev() {
-                let grow = i as f32 + 0.5;
-                let t = 1.0 - (i as f32 / steps as f32);
-                let alpha = cfg.bar.shadow_opacity * 0.16 * t;
-                canvas.fill_round_rect(
-                    bx - grow,
-                    by - grow + 1.5,
-                    bw + 2.0 * grow,
-                    bh + 2.0 * grow,
-                    (radius + grow).min((bw + 2.0 * grow) / 2.0).min((bh + 2.0 * grow) / 2.0),
-                    Rgba::new(0.0, 0.0, 0.0, alpha),
-                );
-            }
-        }
-        let bg = cfg.bar.background.with_alpha(cfg.bar.background.a * cfg.bar.opacity);
-        canvas.fill_round_rect(bx, by, bw, bh, radius, bg);
+        draw_island_base(canvas, cfg, bx, by, bw, bh, radius);
         if !self.ripple.is_empty() {
             self.ripple.draw_island(
                 canvas,
@@ -459,8 +442,11 @@ impl BarModel {
                 global_body_x,
                 now_ms,
                 cfg.bar.opacity,
+                cfg.px(cfg.bar.edge_feather),
+                cfg.bar.edge_min_alpha,
             );
         }
+        let _ = spad;
         let border_w = cfg.px(cfg.bar.border_width);
         if border_w > 0.0 {
             canvas.stroke_round_rect(
@@ -490,6 +476,95 @@ impl BarModel {
                     );
                 }
             }
+        }
+    }
+}
+
+fn sd_round_rect(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.5;
+    let hx = w * 0.5;
+    let hy = h * 0.5;
+    let r = r.clamp(0.0, hx.min(hy));
+    let qx = (px - cx).abs() - (hx - r);
+    let qy = (py - cy).abs() - (hy - r);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    outside + qx.max(qy).min(0.0) - r
+}
+
+fn smoothstep01(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Pixel-level island base: soft shadow + edge-feathered translucent background
+/// + optional top-edge meniscus ("notch" / surface-tension attachment) that only
+/// affects the island's edge mask; widget content is drawn separately on top.
+fn draw_island_base(
+    canvas: &mut Canvas,
+    cfg: &OsdConfig,
+    bx: f32,
+    by: f32,
+    bw: f32,
+    bh: f32,
+    radius: f32,
+) {
+    let scale = canvas.scale;
+    let pw = canvas.pixmap.width() as i32;
+    let ph = canvas.pixmap.height() as i32;
+    if pw <= 0 || ph <= 0 {
+        return;
+    }
+    let bg = cfg.bar.background;
+    let bg_alpha = (bg.a * cfg.bar.opacity).clamp(0.0, 1.0);
+    let shadow_alpha = if cfg.bar.shadow {
+        cfg.bar.shadow_opacity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let spad = cfg.px(cfg.bar.shadow_pad).max(0.5);
+    let feather = cfg.px(cfg.bar.edge_feather).max(0.001);
+    let min_alpha = cfg.bar.edge_min_alpha.clamp(0.0, 1.0);
+    let men_on = cfg.bar.meniscus_enabled;
+    let men_h = cfg.px(cfg.bar.meniscus_height).max(0.0);
+    let men_s = cfg.px(cfg.bar.meniscus_strength).max(0.0);
+    let aa = 0.75 / scale;
+    let data = canvas.pixmap.data_mut();
+    for py in 0..ph {
+        let ly = (py as f32 + 0.5) / scale;
+        // Top-edge meniscus: only when the island crosses the top screen edge
+        // (local y=0). Symmetric left/right flare, no gravity droop.
+        let extra = if men_on && by < 0.0 && men_h > 0.0 && ly >= 0.0 && ly < men_h {
+            let t = 1.0 - ly / men_h;
+            men_s * t * t
+        } else {
+            0.0
+        };
+        for px in 0..pw {
+            let lx = (px as f32 + 0.5) / scale;
+            let sd = sd_round_rect(lx, ly, bx, by, bw, bh, radius) - extra;
+            let sd_shadow = sd_round_rect(lx, ly - 2.0, bx, by, bw, bh, radius) - extra;
+            let shadow = if shadow_alpha > 0.0 {
+                shadow_alpha * (1.0 - smoothstep01((sd_shadow / spad).clamp(0.0, 1.0)))
+            } else {
+                0.0
+            };
+            let inside = 1.0 - smoothstep01(((sd + aa) / (2.0 * aa)).clamp(0.0, 1.0));
+            let edge_mask = smoothstep01((-sd / feather).clamp(0.0, 1.0));
+            let a_bg = bg_alpha * inside * (min_alpha + (1.0 - min_alpha) * edge_mask);
+            let out_a = a_bg + shadow * (1.0 - a_bg);
+            if out_a <= 0.0005 {
+                continue;
+            }
+            let idx = ((py as u32 * pw as u32) + px as u32) as usize * 4;
+            // Premultiplied RGBA. Shadow is black, background is bg color.
+            let r = bg.r * a_bg;
+            let g = bg.g * a_bg;
+            let b = bg.b * a_bg;
+            data[idx] = (r * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 1] = (g * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 2] = (b * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -581,6 +656,8 @@ fn make_source(
     src.decay_ms = val_f32(rc, "decay_ms", src.decay_ms).clamp(50.0, 30000.0) * decay_scale;
     src.space_decay = val_f32(rc, "space_decay", src.space_decay).clamp(8.0, 4096.0);
     src.duration_ms = val_f32(rc, "duration_ms", src.duration_ms).clamp(100.0, 60000.0);
+    src.stop_fade_ms =
+        val_f32(rc, "stop_fade_ms", src.stop_fade_ms).clamp(20.0, 15000.0);
     src.wavelength_time_growth =
         val_f32(rc, "wavelength_time_growth", src.wavelength_time_growth).clamp(0.0, 16.0);
     src.wavelength_space_growth =

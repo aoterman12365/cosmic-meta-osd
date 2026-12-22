@@ -152,7 +152,8 @@
       "wifi_label": "WLAN",
       "ethernet_label": "ETH",
       "offline_label": "OFF",
-      "show_rate": false
+      "show_rate": false,
+      "show_label": false
     },
     "volume": {
       "prefix": "",
@@ -219,17 +220,17 @@
     "dot_opacity": 0.12,
     "font_size": 12,
     "left": [
-      "network",
-      "volume"
+      "cpu",
+      "memory",
+      "temperature"
     ],
     "center": [
       "clock"
     ],
     "right": [
-      "battery",
-      "temperature",
-      "cpu",
-      "memory"
+      "volume",
+      "network",
+      "battery"
     ],
     "ripple": {
       "enabled": true,
@@ -246,12 +247,19 @@
       "frequency": 6.8,
       "wavelength_min_nm": 410,
       "wavelength_max_nm": 690,
-      "cross_islands": true
+      "cross_islands": true,
+      "stop_fade_ms": 1500
     },
     "anchor_x": "center",
     "anchor_y": 12,
     "left_offset": 0,
-    "right_offset": 0
+    "right_offset": 0,
+    "text_color": "rgba(255, 255, 255, 0.92)",
+    "edge_feather": 12,
+    "edge_min_alpha": 0.15,
+    "meniscus_enabled": true,
+    "meniscus_height": 14,
+    "meniscus_strength": 7
   },
   "osd_anchor": {
     "mode": "absolute",

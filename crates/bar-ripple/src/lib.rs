@@ -16,6 +16,7 @@ pub struct RippleSource {
     pub decay_ms: f32,
     pub space_decay: f32,
     pub duration_ms: f32,
+    pub stop_fade_ms: f32,
     pub spectrum_min_nm: f32,
     pub spectrum_max_nm: f32,
     pub propagate: bool,
@@ -48,6 +49,7 @@ impl RippleSource {
             decay_ms: cfg.decay_ms,
             space_decay: cfg.space_decay,
             duration_ms: cfg.duration_ms,
+            stop_fade_ms: cfg.stop_fade_ms,
             spectrum_min_nm: cfg.wavelength_min_nm,
             spectrum_max_nm: cfg.wavelength_max_nm,
             propagate: cfg.cross_islands,
@@ -88,9 +90,13 @@ impl RippleSource {
         };
         let phase = radial_phase - std::f32::consts::TAU * self.frequency * tau;
         let lambda = l0 * (1.0 + kt * tau + ks * r);
-        let edge = ((front - r) / (lambda * 0.55).max(1.0)).clamp(0.0, 1.0);
+        let edge_lin = ((front - r) / (lambda * 0.55).max(1.0)).clamp(0.0, 1.0);
+        let edge = edge_lin * edge_lin * (3.0 - 2.0 * edge_lin);
         let fade_in = (tau_ms as f32 / 35.0).clamp(0.0, 1.0);
-        let end_fade = ((self.duration_ms - tau_ms as f32) / 260.0).clamp(0.0, 1.0);
+        // Smooth physical-damping release: no hard step when the ripple ends.
+        let stop_ms = self.stop_fade_ms.max(1.0);
+        let end_lin = ((self.duration_ms - tau_ms as f32) / stop_ms).clamp(0.0, 1.0);
+        let end_fade = end_lin * end_lin * (3.0 - 2.0 * end_lin);
         let amp = self.amplitude
             * self.height_gain
             * (-tau / (self.decay_ms / 1000.0).max(0.01)).exp()
@@ -98,7 +104,7 @@ impl RippleSource {
             * edge
             * fade_in
             * end_fade;
-        if amp <= 0.0015 {
+        if amp <= 0.00005 {
             return (0.0, 0.0);
         }
         (amp, phase.sin())
@@ -153,7 +159,7 @@ impl RippleField {
 
     pub fn prune(&mut self, now_ms: i64) {
         self.sources
-            .retain(|s| now_ms - s.t0_ms <= s.duration_ms as i64 + 20);
+            .retain(|s| now_ms - s.t0_ms <= s.duration_ms as i64 + 40);
     }
 
     /// Draw the top-down ripple height field clipped to one rounded island.
@@ -170,6 +176,8 @@ impl RippleField {
         global_body_x: f32,
         now_ms: i64,
         opacity_mul: f32,
+        edge_feather: f32,
+        edge_min_alpha: f32,
     ) {
         if !cfg.enabled || self.sources.is_empty() || body_w <= 1.0 || body_h <= 1.0 {
             return;
@@ -246,7 +254,7 @@ impl RippleField {
                         if fx < x0 || fx >= x0 + w_px || fx >= pw {
                             continue;
                         }
-                        let clip = rounded_rect_coverage(
+                        let sd = rounded_rect_sd(
                             fx as f32 + 0.5,
                             fy as f32 + 0.5,
                             x0 as f32,
@@ -255,7 +263,11 @@ impl RippleField {
                             h_px as f32,
                             r_px,
                         );
-                        let alpha = base_alpha * clip;
+                        let clip = (0.5 - sd).clamp(0.0, 1.0);
+                        let feather_px = (edge_feather * scale).max(0.001);
+                        let edge_mask = smoothstep01((-sd / feather_px).clamp(0.0, 1.0));
+                        let ripple_edge = edge_min_alpha.max(0.25);
+                        let alpha = base_alpha * clip * (ripple_edge + (1.0 - ripple_edge) * edge_mask);
                         if alpha <= 0.0005 {
                             continue;
                         }
@@ -340,7 +352,7 @@ fn wavelength_rgb(nm: f32) -> (f32, f32, f32) {
     )
 }
 
-fn rounded_rect_coverage(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+fn rounded_rect_sd(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     let cx = x + w * 0.5;
     let cy = y + h * 0.5;
     let hx = w * 0.5;
@@ -349,6 +361,9 @@ fn rounded_rect_coverage(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f3
     let qx = (px - cx).abs() - (hx - r);
     let qy = (py - cy).abs() - (hy - r);
     let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
-    let dist = outside + qx.max(qy).min(0.0) - r;
-    (0.5 - dist).clamp(0.0, 1.0)
+    outside + qx.max(qy).min(0.0) - r
+}
+
+fn smoothstep01(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
 }

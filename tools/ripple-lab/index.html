@@ -69,7 +69,7 @@
       <button id="copy">复制当前参数 JSON</button>
     </div>
     <div class="hint">
-      在预览画面上按住鼠标拖动，可以直接移动波源；波源位置是相对 CPU 内容中心锚点的偏移。
+      在预览画面上按住鼠标拖动，可以直接移动波源；波源位置是相对 CPU（左侧灵动岛）内容中心锚点的偏移。
       改参数立即看效果；确认后把参数对应到 Rust 的 <code>bar.ripple</code> 和 <code>widgets.&lt;name&gt;.ripple</code> 配置。
       真实 <code>cosmic-meta-osd</code> 服务保持运行，不受这里影响。
     </div>
@@ -86,14 +86,15 @@ const DEFAULTS = {
   left_overflow: -5, right_overflow: -5, radius: 18,
   edge_feather: 12, edge_min_alpha: 0.15, bg_alpha: 0.55,
   shadow_alpha: 0.24, shadow_softness: 10, shadow_offset_y: 3,
-  ripple_edge_fade: 1.0, text_alpha: 0.90,
+  ripple_edge_fade: 1.0, text_alpha: 0.90, text_color: '#ebedf2',
+  meniscus_enabled: 1, meniscus_height: 14, meniscus_strength: 7,
   // source
-  cpu_anchor_x: 1295, source_offset_x: 0, source_offset_y: 4,
+  cpu_anchor_x: 135, source_offset_x: 0, source_offset_y: 4,
   pulse_period: 4.5, pulse_duration: 4.2,
   // wave
   initial_wavelength: 58, frequency: 4.4, front_speed: 230,
   wavelength_growth_t: 0.70, wavelength_growth_r: 0.008,
-  decay_time: 1.50, space_decay: 650, amplitude: 1.0,
+  decay_time: 1.50, space_decay: 650, amplitude: 1.0, stop_fade_ms: 1500,
   // spectrum
   spectral_from_nm: 470, spectral_to_nm: 405,
   white_mix: 0.02, brightness: 1.25, ripple_opacity: 0.58,
@@ -116,6 +117,7 @@ const CONTROLS = [
     ["pulse_duration", "持续时间 s", 0.5, 8, 0.1],
     ["wavelength_growth_t", "波长随时间增长", 0, 3, 0.02],
     ["wavelength_growth_r", "波长随距离增长", 0, 0.05, 0.001],
+    ["stop_fade_ms", "停止淡出 ms", 50, 3000, 10],
     ["amplitude", "波幅", 0.2, 2, 0.05],
     ["ripple_opacity", "波纹透明度", 0, 1, 0.02],
     ["ripple_edge_fade", "边缘波透明 (1=渐隐)", 0, 1, 0.05],
@@ -130,6 +132,10 @@ const CONTROLS = [
     ["source_offset_x", "波源 X 偏移 px", -260, 260, 1],
     ["source_offset_y", "波源 Y 偏移 px", -100, 100, 1],
     ["pulse_period", "自动脉冲周期 s", 1, 10, 0.1],
+  ]],
+  ["刘海 / 表面张力", [
+    ["meniscus_height", "黏附高度 px", 0, 60, 1],
+    ["meniscus_strength", "黏附外扩 px", 0, 30, 1],
   ]],
   ["边缘无感 / 阴影", [
     ["edge_feather", "边缘羽化 px", 0, 40, 1],
@@ -180,6 +186,18 @@ function buildPanel() {
   t2i.addEventListener('change', () => P.show_shadow = t2i.checked ? 1 : 0);
   t2.append(t2i, document.createTextNode('显示阴影'));
   panel.appendChild(t2);
+  const t3 = document.createElement('label'); t3.className = 'toggle';
+  const t3i = document.createElement('input'); t3i.type = 'checkbox'; t3i.checked = true;
+  t3i.addEventListener('change', () => P.meniscus_enabled = t3i.checked ? 1 : 0);
+  t3.append(t3i, document.createTextNode('启用顶部刘海 / 表面张力黏附'));
+  panel.appendChild(t3);
+  const cRow = document.createElement('div'); cRow.className = 'row';
+  const cLab = document.createElement('label'); cLab.textContent = '文字颜色';
+  const cIn = document.createElement('input'); cIn.type = 'color'; cIn.value = P.text_color;
+  cIn.addEventListener('input', () => P.text_color = cIn.value);
+  inputMap.text_color = { input: cIn, val: { textContent: '' }, step: 0 };
+  cRow.append(cLab, cIn, document.createElement('span'));
+  panel.appendChild(cRow);
   const note = document.createElement('div'); note.className = 'note';
   note.innerHTML = '提示：参数和 Rust 配置字段一一对应。调好之后点“复制当前参数 JSON”，把它映射到 <code>config.json</code> 的 <code>bar</code> / <code>widgets.cpu.ripple</code>。';
   panel.appendChild(note);
@@ -190,6 +208,7 @@ function formatVal(v, step) {
 }
 function syncControls() {
   for (const [k, o] of Object.entries(inputMap)) {
+    if (k === 'text_color') { o.input.value = P[k]; continue; }
     o.input.value = P[k]; o.val.textContent = formatVal(P[k], o.step);
   }
 }
@@ -216,11 +235,13 @@ uniform float u_left_overflow, u_right_overflow, u_radius;
 uniform float u_edge_feather, u_edge_min_alpha, u_bg_alpha;
 uniform float u_shadow_alpha, u_shadow_softness, u_shadow_offset_y;
 uniform float u_ripple_edge_fade, u_text_alpha;
+uniform vec3 u_text_color;
+uniform float u_meniscus_enabled, u_meniscus_height, u_meniscus_strength;
 uniform float u_cpu_anchor_x, u_source_offset_x, u_source_offset_y;
 uniform float u_pulse_period, u_pulse_duration;
 uniform float u_initial_wavelength, u_frequency, u_front_speed;
 uniform float u_wavelength_growth_t, u_wavelength_growth_r;
-uniform float u_decay_time, u_space_decay, u_amplitude;
+uniform float u_decay_time, u_space_decay, u_amplitude, u_stop_fade_ms;
 uniform float u_spectral_from_nm, u_spectral_to_nm;
 uniform float u_white_mix, u_brightness, u_ripple_opacity;
 uniform float u_show_ripple, u_show_shadow;
@@ -268,7 +289,9 @@ vec2 ripple_sample(vec2 p, vec2 source, float tau) {
     float phase = radial_phase - TAU * u_frequency * tau;
     float edge = clamp((front - r) / max(lambda * 0.55, 1.0), 0.0, 1.0);
     float fade_in = clamp(tau / 0.035, 0.0, 1.0);
-    float fade_out = clamp((u_pulse_duration - tau) / 0.26, 0.0, 1.0);
+    float stop_s = max(u_stop_fade_ms / 1000.0, 0.001);
+    float end_lin = clamp((u_pulse_duration - tau) / stop_s, 0.0, 1.0);
+    float fade_out = end_lin * end_lin * (3.0 - 2.0 * end_lin);
     float amp = u_amplitude * exp(-tau / max(u_decay_time, 0.01))
         * exp(-r / max(u_space_decay, 1.0)) * edge * fade_in * fade_out;
     if (amp <= 0.001) return vec2(0.0);
@@ -292,11 +315,16 @@ vec3 eval_ripple(vec2 p, float edge_mask) {
 }
 
 vec3 island_layer(vec3 bg, vec2 p, vec2 center, vec2 half_size, bool with_ripple) {
-    float sd = sdRoundBox(p - center, half_size, u_radius);
+    float extra = 0.0;
+    if (u_meniscus_enabled > 0.5 && u_bar_top < 0.0 && p.y >= 0.0 && p.y < u_meniscus_height) {
+        float tt = 1.0 - p.y / max(u_meniscus_height, 0.001);
+        extra = u_meniscus_strength * tt * tt;
+    }
+    float sd = sdRoundBox(p - center, half_size, u_radius) - extra;
     vec3 col = bg;
     if (u_show_shadow > 0.5) {
         vec2 sp = p - center - vec2(0.0, u_shadow_offset_y);
-        float sd_shadow = sdRoundBox(sp, half_size, u_radius);
+        float sd_shadow = sdRoundBox(sp, half_size, u_radius) - extra;
         float shadow = u_shadow_alpha * (1.0 - smoothstep(-u_shadow_softness, u_shadow_softness, sd_shadow));
         col = mix(col, vec3(0.0), shadow);
     }
@@ -313,7 +341,7 @@ vec3 island_layer(vec3 bg, vec2 p, vec2 center, vec2 half_size, bool with_ripple
         vec2(half_size.x * 0.46, 1.5), 1.5));
     float strips = mix(0.55, 1.0, step(0.5, fract((p.x - center.x) / 19.0)));
     float text = max(line1, line2) * inside * strips;
-    col = mix(col, vec3(0.93), clamp(text * u_text_alpha, 0.0, 1.0));
+    col = mix(col, u_text_color, clamp(text * u_text_alpha, 0.0, 1.0));
     return col;
 }
 
@@ -325,9 +353,9 @@ void main() {
     // Logical coordinates are top-down so bar_top / offsets match config.json.
     vec2 p = vec2(frag.x, u_resolution.y - frag.y) / scale;
     vec2 left_center = vec2(u_left_overflow + u_left_width * 0.5, u_bar_top + u_bar_height * 0.5);
-    bg = island_layer(bg, p, left_center, vec2(u_left_width * 0.5, u_bar_height * 0.5), false);
+    bg = island_layer(bg, p, left_center, vec2(u_left_width * 0.5, u_bar_height * 0.5), true);
     vec2 center_center = vec2(768.0, u_bar_top + u_bar_height * 0.5);
-    bg = island_layer(bg, p, center_center, vec2(u_center_width * 0.5, u_bar_height * 0.5), false);
+    bg = island_layer(bg, p, center_center, vec2(u_center_width * 0.5, u_bar_height * 0.5), true);
     vec2 right_center = vec2(1536.0 - u_right_overflow - u_right_width * 0.5, u_bar_top + u_bar_height * 0.5);
     bg = island_layer(bg, p, right_center, vec2(u_right_width * 0.5, u_bar_height * 0.5), true);
     gl_FragColor = vec4(clamp(bg, 0.0, 1.0), 1.0);
@@ -353,7 +381,7 @@ gl.enableVertexAttribArray(aPos);
 gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
 const U = {};
-for (const n of ['u_tex0','u_resolution','u_time','u_now','u_bar_top','u_bar_height','u_left_width','u_center_width','u_right_width','u_left_overflow','u_right_overflow','u_radius','u_edge_feather','u_edge_min_alpha','u_bg_alpha','u_shadow_alpha','u_shadow_softness','u_shadow_offset_y','u_ripple_edge_fade','u_text_alpha','u_cpu_anchor_x','u_source_offset_x','u_source_offset_y','u_pulse_period','u_pulse_duration','u_initial_wavelength','u_frequency','u_front_speed','u_wavelength_growth_t','u_wavelength_growth_r','u_decay_time','u_space_decay','u_amplitude','u_spectral_from_nm','u_spectral_to_nm','u_white_mix','u_brightness','u_ripple_opacity','u_show_ripple','u_show_shadow']) {
+for (const n of ['u_tex0','u_resolution','u_time','u_now','u_bar_top','u_bar_height','u_left_width','u_center_width','u_right_width','u_left_overflow','u_right_overflow','u_radius','u_edge_feather','u_edge_min_alpha','u_bg_alpha','u_shadow_alpha','u_shadow_softness','u_shadow_offset_y','u_ripple_edge_fade','u_text_alpha','u_cpu_anchor_x','u_source_offset_x','u_source_offset_y','u_pulse_period','u_pulse_duration','u_initial_wavelength','u_frequency','u_front_speed','u_wavelength_growth_t','u_wavelength_growth_r','u_decay_time','u_space_decay','u_amplitude','u_spectral_from_nm','u_spectral_to_nm','u_white_mix','u_brightness','u_ripple_opacity','u_show_ripple','u_show_shadow','u_stop_fade_ms','u_meniscus_enabled','u_meniscus_height','u_meniscus_strength','u_text_color']) {
   U[n] = gl.getUniformLocation(prog, n);
 }
 
@@ -449,7 +477,15 @@ function draw() {
     gl.uniform1f(U.u_now, t);
     for (const [k, loc] of Object.entries(U)) {
       if (k === 'u_tex0' || k === 'u_resolution' || k === 'u_time' || k === 'u_now') continue;
-      gl.uniform1f(loc, P[k.slice(2)]);
+      if (k === 'u_text_color') {
+        const h = P.text_color.replace('#', '');
+        const r = parseInt(h.slice(0, 2), 16) / 255;
+        const g = parseInt(h.slice(2, 4), 16) / 255;
+        const b = parseInt(h.slice(4, 6), 16) / 255;
+        gl.uniform3f(loc, r, g, b);
+      } else {
+        gl.uniform1f(loc, P[k.slice(2)]);
+      }
     }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

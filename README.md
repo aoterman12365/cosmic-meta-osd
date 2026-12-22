@@ -185,10 +185,13 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `border_width` | `0` | Border width; no border by default |
 | `opacity` | `1.0` | Global opacity multiplier |
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | Island background/border colors |
-| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `6` / `0.28` | Soft shadow toggle, transparent padding and opacity |
+| `text_color` | `rgba(255,255,255,0.92)` | Default bar text color; per-widget `widgets.<name>.text_color` overrides it |
+| `edge_feather` / `edge_min_alpha` | `10` / `0.15` | Island edge feather width (logical px) and minimum edge background alpha ratio |
+| `meniscus_enabled` / `meniscus_height` / `meniscus_strength` | `true` / `14` / `7` | Top-notch / surface-tension attachment: when an island crosses the top screen edge, only its edge/shadow contour flares symmetrically like a meniscus; no content reflow and no gravity sag |
+| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | Soft shadow toggle, transparent padding and opacity |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
 | `font_size` | `12` | Default bar widget font size |
-| `left` / `center` / `right` | `["network","volume"]` / `["clock"]` / `["battery","temperature","cpu","memory"]` | Widget lists for each slot; move widgets freely or leave slots empty; the center hotspot always stays available |
+| `left` / `center` / `right` | `["cpu","memory","temperature"]` / `["clock"]` / `["volume","network","battery"]` | Widget lists for each slot; move widgets freely or leave slots empty; the center hotspot always stays available |
 | `ripple.*` | see below | Global ripple parameters (per-widget overrides under `widgets.<name>.ripple`) |
 
 `bar.ripple`:
@@ -204,6 +207,7 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `decay_ms` | `1500` | Temporal amplitude decay constant in milliseconds |
 | `space_decay` | `650` | Spatial amplitude decay distance in logical pixels |
 | `duration_ms` | `4500` | Maximum lifetime of one ripple |
+| `stop_fade_ms` | `1200` | Smooth damping fade-out duration before ending (ms, 20–15000) using smoothstep; avoids abrupt disappearance; overridable per-widget via `ripple.stop_fade_ms` |
 | `opacity` | `0.55` | Overall ripple surface opacity |
 | `fps` | `30` | Animation frame rate only while ripples are active; no timer runs when idle |
 | `frequency` | `6.8` | Temporal wave frequency (Hz); phase flows as `k·r − 2π·f·t`, together with spatial wavelength determining outward motion |
@@ -225,10 +229,10 @@ Bar widgets are configured under `widgets.<name>` in the same table as OSD widge
 ```
 
 - `clock`: `format` accepts `strftime`-style strings (`%H:%M`, `%S`, ...); refreshes per second when `%S` is present, otherwise per minute.
-- `network`: `wifi_label`, `ethernet_label`, `other_label`, `offline_label`, `unavailable_label`, `show_rate`, `rate_suffix`, `prefix`/`suffix`, `font_size`, `text_color`.
+- `network`: draws an umbrella-shaped WiFi icon by default (`show_label=false`) instead of `WLAN` text; set `show_label=true` to restore text. Supports `wifi_label`, `ethernet_label`, `other_label`, `offline_label`, `unavailable_label`, `show_rate`, `rate_suffix`, `prefix`/`suffix`, `font_size`, `text_color`.
 - `volume`: `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
 - `battery` / `temperature` / `cpu` / `memory`: `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`.
-- Each changing widget may define a `ripple` object to override its own ripple independently: `enabled`, `color_low`, `color_high`, `color`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed`, `wavelength`, `frequency`, `decay_ms`, `space_decay`, `duration_ms`, `wavelength_min_nm` / `wavelength_max_nm` (or `spectrum_min_nm` / `spectrum_max_nm`), `wavelength_time_growth`, `wavelength_space_growth`, `cross_islands`, plus compatible `speed_scale` / `wavelength_scale` / `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; ripples are top-down 2D circular wave surfaces whose height maps continuously to spectral color, blended when overlapping.
+- Each changing widget may define a `ripple` object to override its own ripple independently: `enabled`, `color_low`, `color_high`, `color`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed`, `wavelength`, `frequency`, `decay_ms`, `space_decay`, `duration_ms`, `stop_fade_ms`, `wavelength_min_nm` / `wavelength_max_nm` (or `spectrum_min_nm` / `spectrum_max_nm`), `wavelength_time_growth`, `wavelength_space_growth`, `cross_islands`, plus compatible `speed_scale` / `wavelength_scale` / `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; ripples are top-down 2D circular wave surfaces whose height maps continuously to spectral color, blended when overlapping.
 
 Trigger a widget ripple manually for testing:
 

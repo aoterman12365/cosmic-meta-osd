@@ -9,13 +9,17 @@ pub struct NetworkWidget {
     other_label: String,
     offline_label: String,
     unavailable_label: String,
+    show_label: bool,
     show_rate: bool,
     rate_suffix: String,
     prefix: String,
     suffix: String,
     font_size: f32,
     text_color: Option<Rgba>,
-    text: String,
+    label: String,
+    suffix_text: String,
+    connected: bool,
+    available: bool,
 }
 
 impl NetworkWidget {
@@ -26,22 +30,28 @@ impl NetworkWidget {
             other_label: "NET".into(),
             offline_label: "OFF".into(),
             unavailable_label: "--".into(),
+            show_label: false,
             show_rate: false,
             rate_suffix: "/s".into(),
             prefix: String::new(),
             suffix: String::new(),
             font_size: 12.0,
             text_color: None,
-            text: "WLAN".into(),
+            label: String::new(),
+            suffix_text: String::new(),
+            connected: false,
+            available: false,
         }
     }
 
-    fn update_text(&mut self, env: &mut MeasureEnv) {
-        let fresh = env.state.system.is_fresh(env.now_ms);
-        let sys = &env.state.system;
-        let base = if !fresh || !sys.network_available {
+    fn update(&mut self, state: &osd_core::RuntimeState, now_ms: i64) {
+        let fresh = state.system.is_fresh(now_ms);
+        let sys = &state.system;
+        self.available = fresh && sys.network_available;
+        self.connected = self.available && sys.network_connected;
+        let base = if !self.available {
             self.unavailable_label.clone()
-        } else if !sys.network_connected {
+        } else if !self.connected {
             self.offline_label.clone()
         } else {
             match sys.network_kind.as_str() {
@@ -50,18 +60,60 @@ impl NetworkWidget {
                 _ => self.other_label.clone(),
             }
         };
-        let mut text = format!("{}{}{}", self.prefix, base, self.suffix);
-        if self.show_rate && fresh && sys.network_available && sys.network_connected {
+        self.label = if self.show_label {
+            format!("{}{}{}", self.prefix, base, self.suffix)
+        } else {
+            String::new()
+        };
+        let mut extra = String::new();
+        if self.show_rate && self.available && self.connected {
             let rate = (sys.network_rx_bps + sys.network_tx_bps).max(0.0);
-            text.push(' ');
-            text.push_str(&format_rate(rate));
-            text.push_str(&self.rate_suffix);
+            extra.push_str(&format_rate(rate));
+            extra.push_str(&self.rate_suffix);
         }
-        self.text = text;
+        self.suffix_text = extra;
     }
 
     fn size(&self, cfg: &OsdConfig) -> f32 {
         self.font_size * cfg.ui_scale
+    }
+
+    fn icon_width(&self, cfg: &OsdConfig) -> f32 {
+        self.size(cfg) * 1.55
+    }
+
+    fn draw_wifi_icon(&self, canvas: &mut Canvas, cx: f32, rect: Rect, size: f32, color: Rgba) {
+        let max_r = (rect.h * 0.42).min(size * 0.62).max(3.0);
+        let base_y = rect.y + rect.h * 0.72;
+        let line_w = (size * 0.14).max(1.0);
+        let angles = [36.0f32, 144.0];
+        for k in 0..3 {
+            let r = max_r * (0.42 + 0.29 * k as f32);
+            let steps = 12;
+            let mut prev: Option<(f32, f32)> = None;
+            for i in 0..=steps {
+                let t = i as f32 / steps as f32;
+                let a = (angles[0] + (angles[1] - angles[0]) * t).to_radians();
+                let p = (cx + r * a.cos(), base_y - r * a.sin());
+                if let Some(q) = prev {
+                    canvas.draw_line(q.0, q.1, p.0, p.1, color, line_w);
+                }
+                prev = Some(p);
+            }
+        }
+        canvas.fill_circle(cx, base_y, (size * 0.105).max(1.0), color);
+        if !self.connected {
+            // small slash to distinguish offline/unavailable
+            let s = max_r * 0.78;
+            canvas.draw_line(
+                cx - s,
+                base_y - s,
+                cx + s,
+                base_y + s,
+                color,
+                line_w,
+            );
+        }
     }
 }
 
@@ -95,6 +147,7 @@ impl Widget for NetworkWidget {
         self.other_label = val_str(c, "other_label", "NET");
         self.offline_label = val_str(c, "offline_label", "OFF");
         self.unavailable_label = val_str(c, "unavailable_label", "--");
+        self.show_label = val_bool(c, "show_label", false);
         self.show_rate = val_bool(c, "show_rate", false);
         self.rate_suffix = val_str(c, "rate_suffix", "/s");
         self.prefix = val_str(c, "prefix", "");
@@ -108,34 +161,60 @@ impl Widget for NetworkWidget {
     }
 
     fn measure(&mut self, env: &mut MeasureEnv) -> Option<Size> {
-        self.update_text(env);
+        self.update(&env.state, env.now_ms);
         let size = self.size(env.cfg);
-        let (w, h) = env
-            .text
-            .measure(&self.text, size, WEIGHT_SEMIBOLD, &env.cfg.font_family, None);
-        Some(Size::new(w.ceil(), h.ceil()))
+        let icon_w = self.icon_width(env.cfg);
+        let (_, text_h) = env.text.measure("0", size, WEIGHT_SEMIBOLD, &env.cfg.font_family, None);
+        let mut text = self.label.clone();
+        if !self.suffix_text.is_empty() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&self.suffix_text);
+        }
+        let mut w = icon_w;
+        if !text.is_empty() {
+            let (tw, _) = env.text.measure(&text, size, WEIGHT_SEMIBOLD, &env.cfg.font_family, None);
+            w += size * 0.45 + tw;
+        }
+        Some(Size::new(w.ceil().max(icon_w), text_h.max(size * 1.05).ceil()))
     }
 
     fn draw(&mut self, env: &mut DrawEnv, canvas: &mut Canvas, rect: Rect) {
         let size = self.size(env.cfg);
-        let color = self.text_color.unwrap_or(env.cfg.colors.text);
-        let (_, th) = env.text.measure(
-            &self.text,
-            size,
-            WEIGHT_SEMIBOLD,
-            &env.cfg.font_family,
-            None,
-        );
-        env.text.draw(
-            canvas,
-            &self.text,
-            rect.x,
-            rect.y + (rect.h - th) / 2.0,
-            size,
-            WEIGHT_SEMIBOLD,
-            &env.cfg.font_family,
-            color,
-            None,
-        );
+        let icon_w = self.icon_width(env.cfg);
+        let mut color = self.text_color.unwrap_or(env.cfg.bar.text_color);
+        if !self.connected {
+            color.a *= 0.55;
+        }
+        let cx = rect.x + icon_w * 0.5;
+        self.draw_wifi_icon(canvas, cx, rect, size, color);
+        let mut text = self.label.clone();
+        if !self.suffix_text.is_empty() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(&self.suffix_text);
+        }
+        if !text.is_empty() {
+            let (_, th) = env.text.measure(
+                &text,
+                size,
+                WEIGHT_SEMIBOLD,
+                &env.cfg.font_family,
+                None,
+            );
+            env.text.draw(
+                canvas,
+                &text,
+                rect.x + icon_w + size * 0.45,
+                rect.y + (rect.h - th) / 2.0,
+                size,
+                WEIGHT_SEMIBOLD,
+                &env.cfg.font_family,
+                self.text_color.unwrap_or(env.cfg.bar.text_color),
+                None,
+            );
+        }
     }
 }
