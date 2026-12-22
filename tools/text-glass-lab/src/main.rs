@@ -614,6 +614,212 @@ fn build_sheet(
     println!("wrote {}", path.display());
 }
 
+
+const DIGITS: [[&str; 5]; 10] = [
+    ["111", "101", "101", "101", "111"],
+    ["010", "110", "010", "010", "111"],
+    ["111", "001", "111", "100", "111"],
+    ["111", "001", "111", "001", "111"],
+    ["101", "101", "111", "001", "001"],
+    ["111", "100", "111", "001", "111"],
+    ["111", "100", "111", "101", "111"],
+    ["111", "001", "010", "010", "010"],
+    ["111", "101", "111", "101", "111"],
+    ["111", "101", "111", "001", "111"],
+];
+const ICON_CPU: [&str; 5] = ["10101", "11111", "10001", "11111", "10101"];
+const ICON_MEM: [&str; 5] = ["11111", "00000", "11111", "00000", "11111"];
+const ICON_TEMP: [&str; 5] = ["00100", "00100", "00100", "01110", "01110"];
+
+fn dot(bg: &mut [u8], w: usize, h: usize, cx: f32, cy: f32, radius: f32, rgb: [f32; 3], alpha: f32) {
+    let x0 = (cx - radius - 1.0).floor() as i32;
+    let x1 = (cx + radius + 1.0).ceil() as i32;
+    let y0 = (cy - radius - 1.0).floor() as i32;
+    let y1 = (cy + radius + 1.0).ceil() as i32;
+    for y in y0.max(0)..=y1.min(h as i32 - 1) {
+        for x in x0.max(0)..=x1.min(w as i32 - 1) {
+            let dx = x as f32 + 0.5 - cx;
+            let dy = y as f32 + 0.5 - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let cov = (radius + 0.5 - dist).clamp(0.0, 1.0);
+            if cov > 0.001 {
+                blend(bg, (y as usize * w + x as usize) * 4, rgb, alpha * cov);
+            }
+        }
+    }
+}
+
+fn draw_dot_bitmap(
+    bg: &mut [u8], w: usize, h: usize, rows: &[&str], x0: f32, y0: f32,
+    pitch: f32, radius: f32, rgb: [f32; 3], alpha: f32,
+) {
+    for (r, row) in rows.iter().enumerate() {
+        for (c, ch) in row.chars().enumerate() {
+            if ch != '1' {
+                continue;
+            }
+            let cx = x0 + c as f32 * pitch + pitch * 0.5;
+            let cy = y0 + r as f32 * pitch + pitch * 0.5;
+            dot(bg, w, h, cx, cy, radius, rgb, alpha);
+        }
+    }
+}
+
+fn dot_number(
+    bg: &mut [u8], w: usize, h: usize, text: &str, x0: f32, y0: f32,
+    pitch: f32, radius: f32, rgb: [f32; 3], alpha: f32,
+) {
+    let mut x = x0;
+    for ch in text.chars() {
+        if let Some(d) = ch.to_digit(10) {
+            let rows: Vec<&str> = DIGITS[d as usize].iter().copied().collect();
+            draw_dot_bitmap(bg, w, h, &rows, x, y0, pitch, radius, rgb, alpha);
+            x += pitch * 3.9;
+        }
+    }
+}
+
+fn row2_width(pitch: f32) -> f32 {
+    // 3 groups: icon(5) + gap(1.4) + two digits(2*3.9) = 14.2 * pitch, plus 2 gaps of 2.2
+    (14.2 * 3.0 + 2.2 * 2.0) * pitch
+}
+
+fn draw_route_dot_digits(bg: &mut [u8], w: usize, h: usize, pitch: f32, radius: f32) {
+    let groups = [
+        (&ICON_CPU[..], "03"),
+        (&ICON_MEM[..], "04"),
+        (&ICON_TEMP[..], "46"),
+    ];
+    let total = row2_width(pitch);
+    let mut x = (w as f32 - total) * 0.5;
+    let y = (h as f32 - 5.0 * pitch) * 0.5;
+    for (icon, num) in groups {
+        draw_dot_bitmap(bg, w, h, icon, x, y, pitch, radius, [1.0, 1.0, 1.0], 0.78);
+        x += 6.4 * pitch;
+        dot_number(bg, w, h, num, x, y, pitch, radius, [1.0, 1.0, 1.0], 0.78);
+        x += 2.0 * 3.9 * pitch + 2.2 * pitch;
+    }
+}
+
+fn draw_route_dot_gauges(bg: &mut [u8], w: usize, h: usize, pitch: f32, radius: f32) {
+    let groups = [
+        (&ICON_CPU[..], 3usize),
+        (&ICON_MEM[..], 4usize),
+        (&ICON_TEMP[..], 6usize),
+    ];
+    let group_w = 14.0 * pitch;
+    let total = group_w * 3.0 + 2.0 * 2.2 * pitch;
+    let mut x = (w as f32 - total) * 0.5;
+    let y = (h as f32 - 5.0 * pitch) * 0.5;
+    let gauge_y = y + 2.0 * pitch + pitch * 0.5;
+    for (icon, filled) in groups {
+        draw_dot_bitmap(bg, w, h, icon, x, y, pitch, radius, [1.0, 1.0, 1.0], 0.72);
+        let gx = x + 6.4 * pitch;
+        for i in 0..8 {
+            let cx = gx + i as f32 * pitch * 1.18 + pitch * 0.5;
+            let a = if i < filled { 0.88 } else { 0.20 };
+            dot(bg, w, h, cx, gauge_y, radius, [1.0, 1.0, 1.0], a);
+        }
+        x += group_w + 2.2 * pitch;
+    }
+}
+
+fn build_dot_sheet(
+    path: &Path,
+    cell_w: usize,
+    cell_h: usize,
+    text_px: f32,
+    bg_kinds: &[usize],
+    tr: &mut TextRenderer,
+    image_path: Option<&Path>,
+) {
+    let label_w = 220usize;
+    let header_h = 42usize;
+    let cols = bg_kinds.len();
+    let rows = 4usize;
+    let sheet_w = label_w + cols * cell_w;
+    let sheet_h = header_h + rows * cell_h;
+    let mut sheet = solid_bg(sheet_w, sheet_h, [0.035, 0.04, 0.05]);
+    let bg_names = [
+        "Dark solid",
+        "Light solid",
+        "Mid gray",
+        "Complex color",
+        "Dark text UI",
+        "Light text UI",
+        "Real image + text",
+    ];
+    for (ci, &kind) in bg_kinds.iter().enumerate() {
+        let mask = tr.render_mask(bg_names[kind], 13.0, 500);
+        let x = (label_w + ci * cell_w + 8) as i32;
+        let y = ((header_h - mask.h) / 2) as i32;
+        draw_mask(&mut sheet, sheet_w, sheet_h, &mask, x, y, [0.78, 0.82, 0.90], 0.95);
+    }
+    let labels = [
+        "Current solid text",
+        "1. Braille Unicode",
+        "2. Dot digits + dot icons",
+        "3. Dot icons + gauges (no digits)",
+    ];
+    let pitch = (text_px * 0.145).max(2.0);
+    let radius = (pitch * 0.36).max(0.7);
+    let control_mask = tr.render_mask("C 03  R 04  T 46", text_px, 600);
+    let braille_mask = tr.render_mask("⠉ ⠼⠚⠉  ⠗ ⠼⠚⠙  ⠞ ⠼⠙⠋", text_px, 400);
+    for (ri, label) in labels.iter().enumerate() {
+        let row_y = header_h + ri * cell_h;
+        let sm = tr.render_mask(label, 12.5, 500);
+        let ly = row_y + (cell_h - sm.h) / 2;
+        draw_mask(&mut sheet, sheet_w, sheet_h, &sm, 10, ly as i32, [0.88, 0.90, 0.95], 0.95);
+        for (ci, &kind) in bg_kinds.iter().enumerate() {
+            let mut cell = make_bg(kind, cell_w, cell_h, tr, image_path);
+            match ri {
+                0 => {
+                    let x = (cell_w as i32 - control_mask.w as i32) / 2;
+                    let y = (cell_h as i32 - control_mask.h as i32) / 2;
+                    draw_mask(&mut cell, cell_w, cell_h, &control_mask, x, y, [1.0, 1.0, 1.0], 0.62);
+                }
+                1 => {
+                    let x = (cell_w as i32 - braille_mask.w as i32) / 2;
+                    let y = (cell_h as i32 - braille_mask.h as i32) / 2;
+                    draw_mask(&mut cell, cell_w, cell_h, &braille_mask, x, y, [1.0, 1.0, 1.0], 0.82);
+                }
+                2 => draw_route_dot_digits(&mut cell, cell_w, cell_h, pitch, radius),
+                _ => draw_route_dot_gauges(&mut cell, cell_w, cell_h, pitch, radius),
+            }
+            let x0 = label_w + ci * cell_w;
+            for cy in 0..cell_h {
+                for cx in 0..cell_w {
+                    let src = (cy * cell_w + cx) * 4;
+                    let dst = ((row_y + cy) * sheet_w + x0 + cx) * 4;
+                    sheet[dst..dst + 4].copy_from_slice(&cell[src..src + 4]);
+                }
+            }
+        }
+    }
+    for ci in 0..=cols {
+        let x = (label_w + ci * cell_w).saturating_sub(1).min(sheet_w - 1);
+        for y in 0..sheet_h {
+            let idx = (y * sheet_w + x) * 4;
+            blend(&mut sheet, idx, [0.35, 0.38, 0.45], 0.45);
+        }
+    }
+    for ri in 0..=rows {
+        let y = (header_h + ri * cell_h).saturating_sub(1).min(sheet_h - 1);
+        for x in 0..sheet_w {
+            let idx = (y * sheet_w + x) * 4;
+            blend(&mut sheet, idx, [0.35, 0.38, 0.45], 0.45);
+        }
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    RgbaImage::from_raw(sheet_w as u32, sheet_h as u32, sheet)
+        .unwrap()
+        .save(path)
+        .unwrap();
+    println!("wrote {}", path.display());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut image_path: Option<PathBuf> = None;
@@ -669,6 +875,24 @@ fn main() {
         42.0,
         &[4, 6],
         &styles,
+        &mut tr,
+        image_path.as_deref(),
+    );
+    build_dot_sheet(
+        &out_dir.join("dot.png"),
+        300,
+        120,
+        22.0,
+        &[0, 1, 2, 3, 4, 5, 6],
+        &mut tr,
+        image_path.as_deref(),
+    );
+    build_dot_sheet(
+        &out_dir.join("dot-zoom.png"),
+        420,
+        150,
+        42.0,
+        &[4, 6],
         &mut tr,
         image_path.as_deref(),
     );
