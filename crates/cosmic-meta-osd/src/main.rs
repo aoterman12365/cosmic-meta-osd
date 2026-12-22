@@ -385,6 +385,7 @@ struct App {
     last_revisions: Vec<u64>,
     // interactivity / dock mode
     meta_visible: bool,
+    meta_hide_at: Option<i64>,
     hot_shown: bool,
     hide_at: Option<i64>,
     pointer_inside_osd: bool,
@@ -936,8 +937,25 @@ impl App {
 
     fn update_visibility(&mut self, now_ms: i64) -> bool {
         let meta = self.state_is_fresh(now_ms);
+        if meta {
+            self.meta_hide_at = None;
+        } else if self.meta_visible && self.visible && self.meta_hide_at.is_none() {
+            let delay = self.cfg.meta_hide_delay_ms.max(0);
+            if delay > 0 {
+                self.meta_hide_at = Some(now_ms + delay);
+            }
+        }
         self.meta_visible = meta;
         let mut want = meta;
+        if !meta {
+            if let Some(t) = self.meta_hide_at {
+                if now_ms < t {
+                    want = true;
+                } else {
+                    self.meta_hide_at = None;
+                }
+            }
+        }
         if !want && self.hot_shown {
             if self.pointer_inside_osd || self.pointer_on_hot {
                 self.hide_at = None;
@@ -1348,6 +1366,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         base_dirty: true,
         last_revisions: Vec::new(),
         meta_visible: false,
+        meta_hide_at: None,
         hot_shown: false,
         hide_at: None,
         pointer_inside_osd: false,
@@ -1422,7 +1441,11 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             let stale_at = app.state.updated_ms + STATE_STALE_MS + 50;
             (stale_at - now).clamp(20, 250)
         } else if app.visible {
-            if let Some(t) = app.hide_at {
+            let mut next_hide: Option<i64> = None;
+            for t in [app.hide_at, app.meta_hide_at].into_iter().flatten() {
+                next_hide = Some(next_hide.map(|v| v.min(t)).unwrap_or(t));
+            }
+            if let Some(t) = next_hide {
                 (t - now).clamp(20, 250)
             } else {
                 250

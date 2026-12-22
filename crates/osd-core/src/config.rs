@@ -107,6 +107,7 @@ pub struct OsdConfig {
     pub pill_radius: f32,
     pub border_width: f32,
     pub minimized_opacity: f32,
+    pub meta_hide_delay_ms: i64,
     pub colors: OsdColors,
     pub layout: Vec<String>,
     pub widgets: serde_json::Map<String, Value>,
@@ -139,6 +140,7 @@ impl Default for OsdConfig {
             pill_radius: 13.0,
             border_width: 1.0,
             minimized_opacity: 0.45,
+            meta_hide_delay_ms: 150,
             colors: OsdColors::default(),
             layout: DEFAULT_LAYOUT.iter().map(|s| s.to_string()).collect(),
             widgets: serde_json::Map::new(),
@@ -314,6 +316,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.pill_radius = j_f64(&root, "pill_radius", c.pill_radius);
     c.border_width = j_f64(&root, "border_width", c.border_width);
     c.minimized_opacity = j_f64(&root, "minimized_opacity", c.minimized_opacity);
+    c.meta_hide_delay_ms = j_i64(&root, "meta_hide_delay_ms", c.meta_hide_delay_ms);
     if let Some(colors) = root.get("colors") {
         if colors.is_object() {
             set_color(colors, "background", &mut c.colors.background);
@@ -375,6 +378,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.icon_size = c.icon_size.clamp(4.0, 128.0);
     c.max_icons = c.max_icons.clamp(1, MAX_CONFIG_ICONS as usize);
     c.minimized_opacity = c.minimized_opacity.clamp(0.0, 1.0);
+    c.meta_hide_delay_ms = c.meta_hide_delay_ms.clamp(0, 2000);
     if c.position.is_empty() {
         c.position = "top-center".into();
     }

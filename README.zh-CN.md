@@ -119,6 +119,7 @@ cargo run -- --preview /tmp/osd.png
 | `osd_radius` / `pill_radius` | `18` / `13` | 外层 / pill 圆角 |
 | `border_width` | `1` | 边框宽度 |
 | `minimized_opacity` | `0.45` | 全部窗口最小化时的图标透明度 |
+| `meta_hide_delay_ms` | `150` | 松开 Meta 后 OSD 的延迟隐藏时间（毫秒，0–2000），避免瞬态闪烁 |
 | `colors.*` | 见示例 | 颜色支持 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`、`transparent` |
 
 ### 插件布局

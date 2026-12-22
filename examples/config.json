@@ -152,5 +152,6 @@
     "size": 2,
     "length": 320,
     "hide_delay_ms": 600
-  }
+  },
+  "meta_hide_delay_ms": 150
 }

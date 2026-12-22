@@ -119,6 +119,7 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `osd_radius` / `pill_radius` | `18` / `13` | Outer / pill corner radius |
 | `border_width` | `1` | Border width |
 | `minimized_opacity` | `0.45` | Opacity for icons whose windows are all minimized |
+| `meta_hide_delay_ms` | `150` | Delay before hiding after Meta is released (ms, 0–2000) to avoid flicker on quick taps |
 | `colors.*` | see example | Colors accept `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `transparent` |
 
 ### Widget layout
