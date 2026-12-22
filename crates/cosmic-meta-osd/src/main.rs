@@ -742,6 +742,9 @@ impl App {
         if action.is_none() {
             if let Some(layout) = self.last_layout.clone() {
                 for p in &layout.placements {
+                    if self.widgets.get(p.index).map(|w| w.handles_own_click()).unwrap_or(false) {
+                        continue;
+                    }
                     let r = p.rect;
                     if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h {
                         if let Some(entry) = self.cfg.layout.get(p.index) {

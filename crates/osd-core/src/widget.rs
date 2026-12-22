@@ -91,6 +91,11 @@ pub trait Widget {
     fn click(&mut self, _x: f32, _y: f32) -> Option<WidgetAction> {
         None
     }
+    /// Whether this widget handles configured clicks itself (so the generic
+    /// whole-widget `on_click` fallback should not also fire).
+    fn handles_own_click(&self) -> bool {
+        false
+    }
     /// Dynamic status color supplied by the content generator (e.g. red when high).
     fn set_state_color(&mut self, _color: Option<Rgba>) {}
     /// Current display text for center-island alerts.

@@ -8,7 +8,8 @@ use osd_core::config::{
 };
 use osd_core::render::{Canvas, Rect, Size, RENDER_SCALE};
 use osd_core::{
-    DrawEnv, MeasureEnv, Widget, WEIGHT_MEDIUM, WEIGHT_NORMAL, WEIGHT_SEMIBOLD,
+    parse_click_action, ClickAction, DrawEnv, MeasureEnv, Widget, WidgetAction, WEIGHT_MEDIUM,
+    WEIGHT_NORMAL, WEIGHT_SEMIBOLD,
 };
 use serde_json::Value;
 use std::f32::consts::PI;
@@ -252,6 +253,8 @@ pub struct MediaWidget {
     last_ui_step: i64,
     overlay: Option<OverlayGeom>,
     cover: CoverCache,
+    on_click: Option<ClickAction>,
+    cover_rect: Option<Rect>,
 }
 
 impl MediaWidget {
@@ -272,6 +275,8 @@ impl MediaWidget {
             last_ui_step: i64::MIN,
             overlay: None,
             cover: CoverCache::default(),
+            on_click: None,
+            cover_rect: None,
         }
     }
 
@@ -572,6 +577,7 @@ impl Widget for MediaWidget {
     }
 
     fn configure(&mut self, cfg: &Value, _osd: &OsdConfig) {
+        self.on_click = parse_click_action(cfg);
         let old = self.cfg.clone();
         let new_cfg = self.parse_config(cfg);
         let cava_changed = old.visualizer.bars != new_cfg.visualizer.bars
@@ -622,6 +628,7 @@ impl Widget for MediaWidget {
         if !has_media
             && (!self.cfg.show_when_no_media || self.cfg.no_media_mode == NoMediaMode::Hide)
         {
+            self.cover_rect = None;
             return;
         }
         self.cover.sync_url(if has_media { &info.art_url } else { "" });
@@ -689,6 +696,7 @@ impl Widget for MediaWidget {
         let clock_cy = rect.y + rect.h / 2.0;
         let clock_left = content_left;
         let clock_top = clock_cy - clock_d / 2.0;
+        self.cover_rect = Some(Rect::new(clock_left, clock_top, clock_d, clock_d));
 
         // Rounded-rectangle cover or plain clock face.
         let cover_radius = cfg.px(self.cfg.cover_radius).min(clock_d / 2.0);
@@ -1048,6 +1056,20 @@ impl Widget for MediaWidget {
         } else {
             Some(250)
         }
+    }
+
+    fn click(&mut self, x: f32, y: f32) -> Option<WidgetAction> {
+        let action = self.on_click.clone()?;
+        let r = self.cover_rect?;
+        if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h {
+            Some(WidgetAction::Click(action))
+        } else {
+            None
+        }
+    }
+
+    fn handles_own_click(&self) -> bool {
+        self.on_click.is_some()
     }
 }
 
