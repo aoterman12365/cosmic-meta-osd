@@ -247,26 +247,26 @@ pub struct RuntimePaths {
 
 impl RuntimePaths {
     pub fn from_env() -> Self {
-        let runtime_dir = env_nonempty("COSMIC_META_OSD_RUNTIME_DIR")
+        let runtime_dir = env_nonempty("META_SHELL_RUNTIME_DIR")
             .map(PathBuf::from)
             .or_else(|| {
                 env_nonempty("XDG_RUNTIME_DIR")
-                    .map(|p| PathBuf::from(p).join("cosmic-meta-osd"))
+                    .map(|p| PathBuf::from(p).join("meta-shell"))
             })
             .unwrap_or_else(|| {
-                PathBuf::from(format!("/tmp/cosmic-meta-osd-{}", unsafe { libc::getuid() }))
+                PathBuf::from(format!("/tmp/meta-shell-{}", unsafe { libc::getuid() }))
             });
-        let config_path = env_nonempty("COSMIC_META_OSD_CONFIG")
+        let config_path = env_nonempty("META_SHELL_CONFIG")
             .map(PathBuf::from)
             .or_else(|| {
                 env_nonempty("XDG_CONFIG_HOME")
-                    .map(|p| PathBuf::from(p).join("cosmic-meta-osd/config.json"))
+                    .map(|p| PathBuf::from(p).join("meta-shell/config.json"))
             })
             .or_else(|| {
                 env_nonempty("HOME")
-                    .map(|p| PathBuf::from(p).join(".config/cosmic-meta-osd/config.json"))
+                    .map(|p| PathBuf::from(p).join(".config/meta-shell/config.json"))
             })
-            .unwrap_or_else(|| PathBuf::from("/tmp/cosmic-meta-osd/config.json"));
+            .unwrap_or_else(|| PathBuf::from("/tmp/meta-shell/config.json"));
         Self {
             state_path: runtime_dir.join("state.json"),
             icons_path: runtime_dir.join("icons.json"),

@@ -24,7 +24,7 @@ use wayland_protocols::xdg::xdg_output::zv1::client::{
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
-const OSD_NAMESPACE: &str = "cosmic-meta-osd";
+const OSD_NAMESPACE: &str = "meta-shell";
 
 mod wayland;
 mod osd_layout;
@@ -61,7 +61,7 @@ fn main() {
                 i += 2;
             }
             other => {
-                eprintln!("usage: cosmic-meta-osd [-v] [--print-state] [--preview OUTPUT.png] [--trigger-ripple WIDGET [--ripple-amplitude N]]");
+                eprintln!("usage: meta-shell [-v] [--print-state] [--preview OUTPUT.png] [--trigger-ripple WIDGET [--ripple-amplitude N]]");
                 eprintln!("unknown argument: {other}");
                 std::process::exit(2);
             }
@@ -89,7 +89,7 @@ fn main() {
                 }
             }
             Err(e) => {
-                eprintln!("cosmic-meta-osd: trigger ripple failed: {e}");
+                eprintln!("meta-shell: trigger ripple failed: {e}");
                 std::process::exit(1);
             }
         }
@@ -97,13 +97,13 @@ fn main() {
     }
     if let Some(out) = preview {
         if let Err(e) = run_preview(&paths, &out, verbose) {
-            eprintln!("cosmic-meta-osd: preview failed: {e}");
+            eprintln!("meta-shell: preview failed: {e}");
             std::process::exit(1);
         }
         return;
     }
     if let Err(e) = run_daemon(&paths, verbose) {
-        eprintln!("cosmic-meta-osd: {e}");
+        eprintln!("meta-shell: {e}");
         std::process::exit(1);
     }
 }
@@ -111,7 +111,7 @@ fn main() {
 fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, _amplitude: f32) -> Result<String, String> {
     let path = paths.runtime_dir.join("control.sock");
     let mut stream = UnixStream::connect(&path)
-        .map_err(|e| format!("connect {}: {e} (is cosmic-meta-osd-daemon running?)", path.display()))?;
+        .map_err(|e| format!("connect {}: {e} (is meta-shell-daemon running?)", path.display()))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let line = format!(
@@ -262,7 +262,7 @@ struct App {
 impl App {
     fn log(&self, msg: &str) {
         if self.verbose {
-            eprintln!("cosmic-meta-osd: {msg}");
+            eprintln!("meta-shell: {msg}");
         }
     }
 
@@ -399,7 +399,7 @@ impl App {
         }
         let fd = unsafe {
             libc::memfd_create(
-                b"cosmic-meta-osd\0".as_ptr() as *const libc::c_char,
+                b"meta-shell\0".as_ptr() as *const libc::c_char,
                 libc::MFD_CLOEXEC,
             )
         };
@@ -998,7 +998,7 @@ impl App {
             &surface,
             None,
             zwlr_layer_shell_v1::Layer::Overlay,
-            "cosmic-meta-osd-bar".into(),
+            "meta-shell-bar".into(),
             qh,
             (),
         );
@@ -1044,7 +1044,7 @@ impl App {
             &surface,
             None,
             zwlr_layer_shell_v1::Layer::Overlay,
-            "cosmic-meta-osd-bar-hotspot".into(),
+            "meta-shell-bar-hotspot".into(),
             qh,
             (),
         );
@@ -1384,7 +1384,7 @@ impl App {
             &surface,
             None,
             zwlr_layer_shell_v1::Layer::Overlay,
-            "cosmic-meta-osd-hotedge".into(),
+            "meta-shell-hotedge".into(),
             qh,
             (),
         );

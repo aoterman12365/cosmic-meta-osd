@@ -21,7 +21,7 @@
         in
         {
           default = pkg;
-          cosmic-meta-osd = pkg;
+          meta-shell = pkg;
         }
       );
 
@@ -33,7 +33,7 @@
         {
           default = {
             type = "app";
-            program = "${pkg}/bin/cosmic-meta-osd";
+            program = "${pkg}/bin/meta-shell";
           };
         }
       );

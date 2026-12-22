@@ -191,17 +191,17 @@ pub fn cleanup_stale_configs() {
 }
 
 fn cava_runtime_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("COSMIC_META_OSD_RUNTIME_DIR") {
+    if let Ok(p) = std::env::var("META_SHELL_RUNTIME_DIR") {
         if !p.is_empty() {
             return PathBuf::from(p);
         }
     }
     if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR") {
         if !xdg.is_empty() {
-            return PathBuf::from(xdg).join("cosmic-meta-osd");
+            return PathBuf::from(xdg).join("meta-shell");
         }
     }
-    PathBuf::from(format!("/tmp/cosmic-meta-osd-{}", unsafe { libc::getuid() }))
+    PathBuf::from(format!("/tmp/meta-shell-{}", unsafe { libc::getuid() }))
 }
 
 fn set_nonblocking(fd: i32) {

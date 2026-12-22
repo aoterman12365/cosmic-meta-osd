@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Clickable empty-workspace placeholder component for cosmic-meta-osd"
+description = "Clickable empty-workspace placeholder component for meta-shell"
 
 [dependencies]
 serde_json.workspace = true

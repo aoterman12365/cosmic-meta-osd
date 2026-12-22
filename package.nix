@@ -4,7 +4,7 @@
 }:
 
 rustPlatform.buildRustPackage {
-  pname = "cosmic-meta-osd";
+  pname = "meta-shell";
   version = "0.4.0";
 
   src = lib.cleanSource ./.;
@@ -12,9 +12,9 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Lightweight hold-Meta system, workspace and media OSD for Wayland layer-shell";
-    homepage = "https://github.com/aoterman12365/cosmic-meta-osd";
+    homepage = "https://github.com/aoterman12365/meta-shell";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
-    mainProgram = "cosmic-meta-osd";
+    mainProgram = "meta-shell";
   };
 }

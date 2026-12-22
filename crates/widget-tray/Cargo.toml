@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "System tray icon grid widget for cosmic-meta-osd"
+description = "System tray icon grid widget for meta-shell"
 
 [dependencies]
 osd-core.workspace = true

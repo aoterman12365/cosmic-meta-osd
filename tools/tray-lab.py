@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Render a fake cosmic-meta-osd tray widget with N generated icons.
+"""Render a fake meta-shell tray widget with N generated icons.
 
 Usage:
   ./tools/tray-lab.py 12
   ./tools/tray-lab.py 24 --rows 4 --max-columns 6 --open
-  COSMIC_META_OSD_BIN=./target/debug/cosmic-meta-osd ./tools/tray-lab.py 70
+  META_SHELL_BIN=./target/debug/meta-shell ./tools/tray-lab.py 70
 """
 import argparse
 import colorsys
@@ -99,20 +99,20 @@ def find_binary(explicit=None):
     candidates = []
     if explicit:
         candidates.append(explicit)
-    if os.environ.get("COSMIC_META_OSD_BIN"):
-        candidates.append(os.environ["COSMIC_META_OSD_BIN"])
+    if os.environ.get("META_SHELL_BIN"):
+        candidates.append(os.environ["META_SHELL_BIN"])
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     candidates += [
-        os.path.join(repo, "target/release/cosmic-meta-osd"),
-        os.path.join(repo, "target/debug/cosmic-meta-osd"),
-        shutil.which("cosmic-meta-osd") or "",
+        os.path.join(repo, "target/release/meta-shell"),
+        os.path.join(repo, "target/debug/meta-shell"),
+        shutil.which("meta-shell") or "",
     ]
     valid = []
     for c in candidates:
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             valid.append(c)
     if not valid:
-        raise SystemExit("cosmic-meta-osd binary not found; set COSMIC_META_OSD_BIN")
+        raise SystemExit("meta-shell binary not found; set META_SHELL_BIN")
     # Prefer the most recently built candidate (repo debug/release target).
     return max(valid, key=lambda p: os.path.getmtime(p))
 
@@ -135,9 +135,9 @@ def main():
     out = args.out or f"/tmp/opencode/tray-lab-{args.count}.png"
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 
-    runtime = tempfile.mkdtemp(prefix="cosmic-meta-osd-tray-lab-")
+    runtime = tempfile.mkdtemp(prefix="meta-shell-tray-lab-")
     try:
-        live_runtime = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "cosmic-meta-osd")
+        live_runtime = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "meta-shell")
         for name in ("state.json", "system.json", "icons.json"):
             src = os.path.join(live_runtime, name)
             if os.path.isfile(src):
@@ -163,7 +163,7 @@ def main():
         with open(os.path.join(runtime, "tray.json"), "w") as f:
             json.dump(tray, f)
 
-        cfg_src = os.environ.get("COSMIC_META_OSD_CONFIG") or os.path.expanduser("~/.config/cosmic-meta-osd/config.json")
+        cfg_src = os.environ.get("META_SHELL_CONFIG") or os.path.expanduser("~/.config/meta-shell/config.json")
         cfg = {}
         if os.path.isfile(cfg_src):
             try:
@@ -185,8 +185,8 @@ def main():
             json.dump(cfg, f, indent=2)
 
         env = os.environ.copy()
-        env["COSMIC_META_OSD_RUNTIME_DIR"] = runtime
-        env["COSMIC_META_OSD_CONFIG"] = cfg_path
+        env["META_SHELL_RUNTIME_DIR"] = runtime
+        env["META_SHELL_CONFIG"] = cfg_path
         binary = find_binary(args.binary)
         proc = subprocess.run([binary, "--preview", out], env=env, capture_output=True, text=True)
         if proc.returncode != 0:

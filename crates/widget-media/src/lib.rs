@@ -408,7 +408,7 @@ impl MediaWidget {
                 }
                 Err(e) => {
                     if !self.cava_error_logged {
-                        eprintln!("cosmic-meta-osd: cava unavailable: {e}");
+                        eprintln!("meta-shell: cava unavailable: {e}");
                         self.cava_error_logged = true;
                     }
                 }

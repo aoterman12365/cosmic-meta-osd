@@ -1,13 +1,13 @@
 [Unit]
 Description=Workspace-icon OSD while Meta is held (frontend)
 PartOf=graphical-session.target
-After=graphical-session.target cosmic-meta-osd-daemon.service
-Wants=cosmic-meta-osd-daemon.service
+After=graphical-session.target meta-shell-daemon.service
+Wants=meta-shell-daemon.service
 ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=simple
-ExecStart=/run/current-system/sw/bin/cosmic-meta-osd
+ExecStart=/run/current-system/sw/bin/meta-shell
 Restart=on-failure
 RestartSec=1
 

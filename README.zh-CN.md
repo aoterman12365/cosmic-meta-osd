@@ -1,4 +1,4 @@
-# cosmic-meta-osd
+# meta-shell
 
 **按住 Meta，一眼看清工作区、系统状态与正在播放的音乐。**
 
@@ -10,29 +10,29 @@
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="cosmic-meta-osd 截图" width="880" />
+  <img src="docs/screenshot.png" alt="meta-shell 截图" width="880" />
 </p>
 
 > 纯 Rust、无 GTK / Web 运行时，原生 Wayland layer-shell + wl_shm 绘制；隐藏时几乎零 CPU，所有视觉项都可以热配置。
 
 一个轻量级「按住 Meta 显示系统状态 / 工作区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
 
-它只读取后端 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) 发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia` 和 `cosmic-text` 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
+它只读取后端 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia` 和 `cosmic-text` 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
 
 ## 🧩 架构
 
 ```text
-cosmic-meta-osd-daemon（后端）
+meta-shell-daemon（后端）
   ├── 内置 Rust providers（COSMIC / niri / sway / scroll / Hyprland / mango）
   ├── evdev Meta 监听、desktop/icon 解析与 PNG 图标缓存
   └── 原子写入：
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区（含暂存区）+ meta_held + fullscreen
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # 电池 / 温度 / CPU / 内存 / 网络 / 音量
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/bar-items.json  # 后端生成顶栏 BarItem 与 beat
+        $XDG_RUNTIME_DIR/meta-shell/state.json   # 工作区（含暂存区）+ meta_held + fullscreen
+        $XDG_RUNTIME_DIR/meta-shell/icons.json
+        $XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png
+        $XDG_RUNTIME_DIR/meta-shell/system.json  # 电池 / 温度 / CPU / 内存 / 网络 / 音量
+        $XDG_RUNTIME_DIR/meta-shell/bar-items.json  # 后端生成顶栏 BarItem 与 beat
 
-cosmic-meta-osd（本仓库，Rust workspace）
+meta-shell（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
   ├── crates/widget-system        OSD 左侧圆角正方形系统指标 widget（进度条 + 居中数值）
   ├── crates/widget-tray          系统托盘图标网格（每列 4 个，读取后端 tray.json）
@@ -41,7 +41,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
   ├── crates/osd-bar              通用 BarItem 三段浮动顶栏布局、渲染、中心事件提示
-  └── crates/cosmic-meta-osd      可执行文件：Wayland layer-shell、inotify、主循环
+  └── crates/meta-shell      可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
 - 媒体元数据由前端通过 MPRIS D-Bus（`org.mpris.MediaPlayer2.Player`）直接读取，不会写进后端 `state.json`。
@@ -74,7 +74,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
 ## 📦 依赖
 
 - 支持 `zwlr_layer_shell_v1` 和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
-- 正在运行的 [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon)
+- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon)
 - 可选的 `cava`（1.0+，用于音频可视化；不在 `PATH` 时自动禁用可视化而不影响其它功能）
 - 打包构建需要启用 flakes 的 Nix（也可以直接 `cargo build`）
 
@@ -82,14 +82,14 @@ cosmic-meta-osd（本仓库，Rust workspace）
 
 ```bash
 # 构建
-nix build github:aoterman12365/cosmic-meta-osd
+nix build github:aoterman12365/meta-shell
 
 # 直接从 flake 运行
-nix run github:aoterman12365/cosmic-meta-osd
+nix run github:aoterman12365/meta-shell
 
 # 或作为 flake input
-inputs.cosmic-meta-osd.url = "github:aoterman12365/cosmic-meta-osd";
-# 使用 inputs.cosmic-meta-osd.packages.${pkgs.system}.default
+inputs.meta-shell.url = "github:aoterman12365/meta-shell";
+# 使用 inputs.meta-shell.packages.${pkgs.system}.default
 ```
 
 开发：
@@ -104,8 +104,8 @@ cargo run -- --preview /tmp/osd.png
 
 ## ⚙️ 配置
 
-配置路径：`~/.config/cosmic-meta-osd/config.json`  
-可用 `COSMIC_META_OSD_CONFIG=/path/to/config.json` 覆盖。示例见 [`examples/config.json`](examples/config.json)；缺失字段使用默认值。
+配置路径：`~/.config/meta-shell/config.json`  
+可用 `META_SHELL_CONFIG=/path/to/config.json` 覆盖。示例见 [`examples/config.json`](examples/config.json)；缺失字段使用默认值。
 
 ### 基础 / 旧版兼容字段
 
@@ -148,7 +148,7 @@ cargo run -- --preview /tmp/osd.png
 | `length` | `320` | 热边感应段长度（逻辑像素，居中放置） |
 | `hide_delay_ms` | `600` | 鼠标离开 OSD 后的隐藏延迟（毫秒） |
 
-热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。中心点击圆点在鼠标靠近/悬停时会明显显示圆点与提示环，离开后恢复低透明度。点击通过 `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` 发给后端，由后端 provider 转换为对应合成器的工作区切换命令。
+热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。中心点击圆点在鼠标靠近/悬停时会明显显示圆点与提示环，离开后恢复低透明度。点击通过 `$XDG_RUNTIME_DIR/meta-shell/control.sock` 发给后端，由后端 provider 转换为对应合成器的工作区切换命令。
 
 ### `osd_anchor`
 
@@ -210,8 +210,8 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 手动触发中心灵动岛事件提示（测试用）：
 
 ```bash
-cosmic-meta-osd --trigger-ripple cpu
-cosmic-meta-osd --trigger-ripple temperature --ripple-amplitude 1.2
+meta-shell --trigger-ripple cpu
+meta-shell --trigger-ripple temperature --ripple-amplitude 1.2
 ```
 
 支持 `cpu`、`memory`/`mem`、`temperature`/`temp`、`battery`/`bat`、`network`/`net`、`volume`/`vol`；会在中心灵动岛展开显示对应组件内容。
@@ -314,31 +314,31 @@ cosmic-meta-osd --trigger-ripple temperature --ripple-amplitude 1.2
 
 如果 `show_title`、`show_artist`、`show_album`、`show_progress`、`show_status` 全部关闭（且保持 `show_album=false`），会移除文字列，胶囊自动收缩为封面时钟 + 可视化列（若启用）。
 
-cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf`，退出时清理。只有 OSD 可见、MPRIS 状态为 Playing 且 `visualizer.enabled=true` 时才会运行；OSD 隐藏或暂停时立即杀掉子进程，不占用后台资源。
+cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/meta-shell/cava-<pid>.conf`，退出时清理。只有 OSD 可见、MPRIS 状态为 Playing 且 `visualizer.enabled=true` 时才会运行；OSD 隐藏或暂停时立即杀掉子进程，不占用后台资源。
 
 ## 📡 运行时协议
 
 前端读取后端写入的：
 
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`fullscreen`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`、`trigger_alert`）
+- `$XDG_RUNTIME_DIR/meta-shell/state.json`：`meta_held`、`fullscreen`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
+- `$XDG_RUNTIME_DIR/meta-shell/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
+- `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`：预渲染图标
+- `$XDG_RUNTIME_DIR/meta-shell/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
+- `$XDG_RUNTIME_DIR/meta-shell/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`、`trigger_alert`）
 
-可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
+可用 `META_SHELL_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 
 ## 🔍 调试
 
 ```bash
 # 查看当前状态文件
-cosmic-meta-osd --print-state
+meta-shell --print-state
 
 # 详细日志
-cosmic-meta-osd -v
+meta-shell -v
 
 # 用当前配置/状态/图标渲染 PNG（不需要 Wayland）
-cosmic-meta-osd --preview /tmp/osd.png
+meta-shell --preview /tmp/osd.png
 ```
 
 ## 📄 许可证

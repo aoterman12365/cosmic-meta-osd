@@ -1,4 +1,4 @@
-# cosmic-meta-osd
+# meta-shell
 
 **Hold Meta and see your system stats, workspaces and now-playing media at a glance.**
 
@@ -10,29 +10,29 @@
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="cosmic-meta-osd screenshot" width="880" />
+  <img src="docs/screenshot.png" alt="meta-shell screenshot" width="880" />
 </p>
 
 > Pure Rust, no GTK or web runtime, native Wayland layer-shell + wl_shm rendering; near-zero CPU while hidden, with hot-reloadable visuals.
 
 A lightweight Rust Wayland frontend that shows a system widget, workspace pills and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
 
-It only reads the runtime files published by the backend [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia` and `cosmic-text`. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
+It only reads the runtime files published by the backend [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia` and `cosmic-text`. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
 
 ## 🧩 Architecture
 
 ```text
-cosmic-meta-osd-daemon (backend)
+meta-shell-daemon (backend)
   ├── built-in Rust providers (COSMIC / niri / sway / scroll / Hyprland / mango)
   ├── evdev Meta monitoring, desktop-entry/icon resolution and PNG icon cache
   └── atomic writes:
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces (including scratchpad) + meta_held + fullscreen
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # battery / temperature / CPU / memory / network / volume
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/bar-items.json  # backend-generated bar items and beats
+        $XDG_RUNTIME_DIR/meta-shell/state.json   # workspaces (including scratchpad) + meta_held + fullscreen
+        $XDG_RUNTIME_DIR/meta-shell/icons.json
+        $XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png
+        $XDG_RUNTIME_DIR/meta-shell/system.json  # battery / temperature / CPU / memory / network / volume
+        $XDG_RUNTIME_DIR/meta-shell/bar-items.json  # backend-generated bar items and beats
 
-cosmic-meta-osd (this repository, Rust workspace)
+meta-shell (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text/gradient, widget trait/registry
   ├── crates/widget-system        left rounded-square system metrics widget (progress bars + centered values)
   ├── crates/widget-tray          system tray icon grid (4 rows per column) read from backend tray.json
@@ -41,7 +41,7 @@ cosmic-meta-osd (this repository, Rust workspace)
   ├── crates/widget-separator     vertical separator
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
   ├── crates/osd-bar              generic BarItem three-island floating bar layout, rendering and center alerts
-  └── crates/cosmic-meta-osd      binary: Wayland layer-shell, inotify, main loop
+  └── crates/meta-shell      binary: Wayland layer-shell, inotify, main loop
 ```
 
 - Media metadata is queried directly from MPRIS D-Bus (`org.mpris.MediaPlayer2.Player`) by the frontend; it is never copied into the backend `state.json`.
@@ -74,7 +74,7 @@ cosmic-meta-osd (this repository, Rust workspace)
 ## 📦 Dependencies
 
 - A Wayland compositor supporting `zwlr_layer_shell_v1` and `wl_shm` (COSMIC, niri, sway, scroll, Hyprland, ...)
-- Running [`cosmic-meta-osd-daemon`](https://github.com/aoterman12365/cosmic-meta-osd-daemon)
+- Running [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon)
 - Optional `cava` (1.0+, for audio visualization; if not found on `PATH`, visualization is disabled and everything else keeps working)
 - Nix with flakes for the packaged build (or plain `cargo build`)
 
@@ -82,14 +82,14 @@ cosmic-meta-osd (this repository, Rust workspace)
 
 ```bash
 # build
-nix build github:aoterman12365/cosmic-meta-osd
+nix build github:aoterman12365/meta-shell
 
 # run directly from the flake
-nix run github:aoterman12365/cosmic-meta-osd
+nix run github:aoterman12365/meta-shell
 
 # or use it as a flake input
-inputs.cosmic-meta-osd.url = "github:aoterman12365/cosmic-meta-osd";
-# inputs.cosmic-meta-osd.packages.${pkgs.system}.default
+inputs.meta-shell.url = "github:aoterman12365/meta-shell";
+# inputs.meta-shell.packages.${pkgs.system}.default
 ```
 
 Development:
@@ -104,8 +104,8 @@ cargo run -- --preview /tmp/osd.png
 
 ## ⚙️ Configuration
 
-Config path: `~/.config/cosmic-meta-osd/config.json`  
-Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/config.json`](examples/config.json); missing fields use defaults.
+Config path: `~/.config/meta-shell/config.json`  
+Override with `META_SHELL_CONFIG=/path/to/config.json`. See [`examples/config.json`](examples/config.json); missing fields use defaults.
 
 ### Basic / legacy-compatible fields
 
@@ -148,7 +148,7 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `length` | `320` | Length of the centered trigger segment (logical px) |
 | `hide_delay_ms` | `600` | Delay before hiding after the pointer leaves (ms) |
 
-While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` to the daemon, whose provider translates them into the appropriate compositor command.
+While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/meta-shell/control.sock` to the daemon, whose provider translates them into the appropriate compositor command.
 
 ### `osd_anchor`
 
@@ -232,8 +232,8 @@ Any non-workspace widget can define `on_click`: `hide_osd` hides the OSD immedia
 Trigger a center-island alert manually for testing (the frontend forwards this to the backend `control.sock` `trigger_alert` action):
 
 ```bash
-cosmic-meta-osd --trigger-ripple cpu
-cosmic-meta-osd --trigger-ripple temperature --ripple-amplitude 1.2
+meta-shell --trigger-ripple cpu
+meta-shell --trigger-ripple temperature --ripple-amplitude 1.2
 ```
 
 Accepted names: `cpu`, `memory`/`mem`, `temperature`/`temp`, `battery`/`bat`, `network`/`net`, `volume`/`vol`; the backend increments that item's `beat` and the center island expands to show its current text/color.
@@ -336,33 +336,33 @@ Workspace pills use a vertical layout: the number hugs the top while the larger 
 
 If `show_title`, `show_artist`, `show_album`, `show_progress` and `show_status` are all disabled (and `show_album` remains false), the text column is removed and the capsule shrinks to the cover clock plus the visualizer column (if enabled).
 
-cava's generated config lives at `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.conf` and is removed on exit. The subprocess runs only while the OSD is visible, MPRIS status is Playing and `visualizer.enabled=true`; it is killed immediately on hide or pause.
+cava's generated config lives at `$XDG_RUNTIME_DIR/meta-shell/cava-<pid>.conf` and is removed on exit. The subprocess runs only while the OSD is visible, MPRIS status is Playing and `visualizer.enabled=true`; it is killed immediately on hide or pause.
 
 ## 📡 Runtime Protocol
 
 Files read by the frontend:
 
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `fullscreen`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]` (scratchpad windows appear as a regular workspace entry added by the backend)
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/bar-items.json`: backend-generated complete `BarItem` list and beats; the frontend only reads/renders it
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/tray.json` + `tray/icon-*.png`: backend-generated StatusNotifierItem tray icons for `widgets.tray`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`, `activate_workspace`, `set_interests`, `trigger_alert`)
+- `$XDG_RUNTIME_DIR/meta-shell/state.json`: `meta_held`, `fullscreen`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]` (scratchpad windows appear as a regular workspace entry added by the backend)
+- `$XDG_RUNTIME_DIR/meta-shell/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
+- `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`: pre-rendered icons
+- `$XDG_RUNTIME_DIR/meta-shell/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
+- `$XDG_RUNTIME_DIR/meta-shell/bar-items.json`: backend-generated complete `BarItem` list and beats; the frontend only reads/renders it
+- `$XDG_RUNTIME_DIR/meta-shell/tray.json` + `tray/icon-*.png`: backend-generated StatusNotifierItem tray icons for `widgets.tray`
+- `$XDG_RUNTIME_DIR/meta-shell/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`, `activate_workspace`, `set_interests`, `trigger_alert`)
 
-Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
+Override the runtime directory with `META_SHELL_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 
 ## 🔍 Debugging
 
 ```bash
 # dump current state file
-cosmic-meta-osd --print-state
+meta-shell --print-state
 
 # verbose logs
-cosmic-meta-osd -v
+meta-shell -v
 
 # render the current config/state/icons to PNG without Wayland
-cosmic-meta-osd --preview /tmp/osd.png
+meta-shell --preview /tmp/osd.png
 ```
 
 ## 📄 License

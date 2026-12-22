@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "MPRIS media capsule widget with cover clock and cava visualizer for cosmic-meta-osd"
+description = "MPRIS media capsule widget with cover clock and cava visualizer for meta-shell"
 
 [dependencies]
 libc.workspace = true

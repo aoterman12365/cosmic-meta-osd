@@ -9,7 +9,7 @@ members = [
   "crates/widget-tray",
   "crates/osd-bar",
   "crates/workspace-empty",
-  "crates/cosmic-meta-osd",
+  "crates/meta-shell",
 ]
 
 [workspace.package]
@@ -17,7 +17,7 @@ version = "0.4.0"
 edition = "2021"
 license = "MIT"
 authors = ["aoterman12365"]
-repository = "https://github.com/aoterman12365/cosmic-meta-osd"
+repository = "https://github.com/aoterman12365/meta-shell"
 
 [workspace.dependencies]
 libc = "0.2"

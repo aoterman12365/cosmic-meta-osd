@@ -249,27 +249,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-meta-osd"
-version = "0.4.0"
-dependencies = [
- "image",
- "libc",
- "osd-bar",
- "osd-core",
- "serde",
- "serde_json",
- "tiny-skia",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-wlr",
- "widget-media",
- "widget-separator",
- "widget-system",
- "widget-tray",
- "widget-workspaces",
-]
-
-[[package]]
 name = "cosmic-text"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -635,6 +614,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "meta-shell"
+version = "0.4.0"
+dependencies = [
+ "image",
+ "libc",
+ "osd-bar",
+ "osd-core",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+ "widget-media",
+ "widget-separator",
+ "widget-system",
+ "widget-tray",
+ "widget-workspaces",
 ]
 
 [[package]]

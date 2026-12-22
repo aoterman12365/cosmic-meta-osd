@@ -18,7 +18,7 @@ pub(crate) fn build_preview(paths: &RuntimePaths, verbose: bool) -> PreviewState
     let cfg = load_config(&paths.config_path);
     if verbose {
         eprintln!(
-            "cosmic-meta-osd: config={} layout={:?}",
+            "meta-shell: config={} layout={:?}",
             paths.config_path.display(),
             cfg.layout
         );

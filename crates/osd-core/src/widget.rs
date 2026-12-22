@@ -133,7 +133,7 @@ impl WidgetRegistry {
         for entry in names {
             let base = entry.split(':').next().unwrap_or(entry);
             let Some(factory) = self.factories.get(base) else {
-                eprintln!("cosmic-meta-osd: unknown widget in bar/layout: {entry}");
+                eprintln!("meta-shell: unknown widget in bar/layout: {entry}");
                 continue;
             };
             let mut widget = factory();
