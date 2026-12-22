@@ -356,22 +356,15 @@ impl BarModel {
             .as_ref()
             .map(|l| (l.pill_left_offset, l.pill_left_offset + l.body_w))
             .unwrap_or((0.0, 0.0));
-        let center_by = cfg.bar.anchor_y - body_h * 0.5;
-        let center_cx = if center_by < 0.0 {
-            let cv = &cfg.bar.capsule_curves.center;
-            if cv.enabled {
-                (cfg.px(cv.curve_x) - cfg.px(cv.origin_x)).max(0.0)
-            } else { 0.0 }
-        } else { 0.0 };
         if ca.enabled {
-            let max_half = (cfg.px(ca.max_width) * 0.5 + center_cx)
-                .max(left_ext.abs() + center_cx)
-                .max(right_ext.abs() + center_cx);
+            let max_half = (cfg.px(ca.max_width) * 0.5)
+                .max(left_ext.abs())
+                .max(right_ext.abs());
             self.center_span_w = (max_half * 2.0).ceil();
             let expanded_h = (body_h * ca.scale + cfg.px(ca.height_extra)).max(body_h);
             self.center_extra_h = (expanded_h - body_h).max(0.0);
         } else {
-            self.center_span_w = ((left_ext.abs().max(right_ext.abs()) + center_cx) * 2.0).ceil();
+            self.center_span_w = (left_ext.abs().max(right_ext.abs()) * 2.0).ceil();
             self.center_extra_h = 0.0;
         }
 
@@ -457,7 +450,7 @@ impl BarModel {
         let bw = layout.body_w;
         let bh = layout.body_h;
         let radius = radius.min(bw / 2.0).min(bh / 2.0);
-        draw_island_base(canvas, cfg, side, body_x, body_y, bw, bh, radius);
+        draw_island_base(canvas, cfg, body_x, body_y, bw, bh, radius);
         let border_w = cfg.px(cfg.bar.border_width);
         if border_w > 0.0 {
             canvas.stroke_round_rect(
@@ -483,7 +476,7 @@ impl BarModel {
             }
         }
         if cfg.bar.text_edge_fade {
-            apply_content_edge_fade(canvas, cfg, side, body_x, body_y, bw, bh, radius);
+            apply_content_edge_fade(canvas, cfg, body_x, body_y, bw, bh, radius);
         }
     }
 
@@ -560,7 +553,7 @@ impl BarModel {
         let pill_x = center_x + pill_left;
         let pill_y = center_y - pill_h * 0.5;
         let r = radius.min(pill_w / 2.0).min(pill_h / 2.0);
-        draw_island_base(canvas, cfg, SIDE_CENTER, pill_x, pill_y, pill_w, pill_h, r);
+        draw_island_base(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
         let border_w = cfg.px(cfg.bar.border_width);
         if border_w > 0.0 {
             canvas.stroke_round_rect(
@@ -605,7 +598,7 @@ impl BarModel {
                 x += tw + gap;
             }
             if cfg.bar.text_edge_fade {
-                apply_content_edge_fade(canvas, cfg, SIDE_CENTER, pill_x, pill_y, pill_w, pill_h, r);
+                apply_content_edge_fade(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
             }
             return;
         }
@@ -624,7 +617,7 @@ impl BarModel {
             }
         }
         if cfg.bar.text_edge_fade {
-            apply_content_edge_fade(canvas, cfg, SIDE_CENTER, pill_x, pill_y, pill_w, pill_h, r);
+            apply_content_edge_fade(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
         }
     }
 }
@@ -688,164 +681,9 @@ fn smoothstep01(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-struct IslandRegion {
-    xl: f32,
-    xr: f32,
-    bx0: f32,
-    bx1: f32,
-    y0: f32,
-    h: f32,
-    dx: f32,
-    control: [f32; 4],
-    c2: bool,
-}
-
-fn curve_for(cfg: &OsdConfig, side: usize) -> &osd_core::config::CapsuleCurve {
-    match side {
-        SIDE_LEFT => &cfg.bar.capsule_curves.left,
-        SIDE_CENTER => &cfg.bar.capsule_curves.center,
-        _ => &cfg.bar.capsule_curves.right,
-    }
-}
-
-fn curve_extent(cfg: &OsdConfig, side: usize, by: f32) -> f32 {
-    if by >= 0.0 {
-        return 0.0;
-    }
-    let c = curve_for(cfg, side);
-    if !c.enabled {
-        return 0.0;
-    }
-    (cfg.px(c.curve_x) - cfg.px(c.origin_x)).max(0.0)
-}
-
-fn island_region(cfg: &OsdConfig, side: usize, bx: f32, by: f32, bw: f32, bh: f32) -> Option<IslandRegion> {
-    if by >= 0.0 {
-        return None;
-    }
-    let curve = curve_for(cfg, side);
-    if !curve.enabled {
-        return None;
-    }
-    let dx = cfg.px(curve.curve_x) - cfg.px(curve.origin_x);
-    if dx <= 0.01 {
-        return None;
-    }
-    let h = by + bh;
-    if h <= 0.0 {
-        return None;
-    }
-    let y0 = cfg.px(curve.origin_y);
-    Some(IslandRegion {
-        xl: bx - dx,
-        xr: bx + bw + dx,
-        bx0: bx,
-        bx1: bx + bw,
-        y0,
-        h,
-        dx,
-        control: curve.control,
-        c2: curve.c2,
-    })
-}
-
-/// Corner curve local y at distance x_local from its top origin (0..dx).
-fn smootherstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-}
-
-fn corner_curve_y(r: &IslandRegion, x_local: f32) -> f32 {
-    let x_local = x_local.clamp(0.0, r.dx);
-    let dy = r.h - r.y0;
-    if r.c2 {
-        // Quintic C2 (smootherstep) transition: zero slope AND zero curvature
-        // where the curve meets both the screen edge and the bottom straight line.
-        return r.y0 + dy * smootherstep(x_local / r.dx.max(0.001));
-    }
-    let p1x = r.control[0] * r.dx;
-    let p2x = r.control[2] * r.dx;
-    let p3x = r.dx;
-    let mut lo = 0.0f32;
-    let mut hi = 1.0f32;
-    for _ in 0..16 {
-        let s = 0.5 * (lo + hi);
-        let os = 1.0 - s;
-        let x = 3.0 * os * os * s * p1x
-            + 3.0 * os * s * s * p2x
-            + s * s * s * p3x;
-        if x < x_local {
-            lo = s;
-        } else {
-            hi = s;
-        }
-    }
-    let s = 0.5 * (lo + hi);
-    let os = 1.0 - s;
-    let y = r.y0
-        + 3.0 * os * os * s * (r.control[1] * dy)
-        + 3.0 * os * s * s * (r.control[3] * dy)
-        + s * s * s * dy;
-    y
-}
-
-fn region_boundary_y(r: &IslandRegion, x: f32) -> Option<f32> {
-    if x < r.xl || x > r.xr {
-        return None;
-    }
-    if x < r.bx0 {
-        Some(corner_curve_y(r, x - r.xl))
-    } else if x <= r.bx1 {
-        Some(r.h)
-    } else {
-        Some(corner_curve_y(r, r.xr - x))
-    }
-}
-
-fn region_sd(r: &IslandRegion, x: f32, y: f32) -> f32 {
-    let dx = if x < r.xl {
-        r.xl - x
-    } else if x > r.xr {
-        x - r.xr
-    } else {
-        0.0
-    };
-    if let Some(yb) = region_boundary_y(r, x) {
-        let eps = 0.5;
-        let slope = if x > r.xl + eps && x < r.xr - eps {
-            let y1 = region_boundary_y(r, (x + eps).min(r.xr)).unwrap_or(yb);
-            let y0 = region_boundary_y(r, (x - eps).max(r.xl)).unwrap_or(yb);
-            (y1 - y0) / ((x + eps).min(r.xr) - (x - eps).max(r.xl)).max(0.001)
-        } else {
-            0.0
-        };
-        let dy = (y - yb) / (1.0 + slope * slope).sqrt();
-        if dx <= 0.0 {
-            return dy;
-        }
-        if dy > 0.0 {
-            return (dx * dx + dy * dy).sqrt();
-        }
-        return dx;
-    }
-    let yb = corner_curve_y(r, 0.0);
-    let dy = (y - yb).max(0.0);
-    (dx * dx + dy * dy).sqrt()
-}
-
-fn island_sd(cfg: &OsdConfig, side: usize, region: Option<&IslandRegion>, lx: f32, ly: f32, bx: f32, by: f32, bw: f32, bh: f32, radius: f32) -> f32 {
-    if let Some(r) = region {
-        region_sd(r, lx, ly)
-    } else {
-        let _ = (cfg, side);
-        sd_round_rect(lx, ly, bx, by, bw, bh, radius)
-    }
-}
-
 fn draw_island_base(
     canvas: &mut Canvas,
     cfg: &OsdConfig,
-    side: usize,
     bx: f32,
     by: f32,
     bw: f32,
@@ -862,15 +700,14 @@ fn draw_island_base(
     let spad = cfg.px(cfg.bar.shadow_pad).max(0.5);
     let feather = cfg.px(cfg.bar.edge_feather).max(0.001);
     let min_alpha = cfg.bar.edge_min_alpha.clamp(0.0, 1.0);
-    let region = island_region(cfg, side, bx, by, bw, bh);
     let aa = 0.75 / scale;
     let data = canvas.pixmap.data_mut();
     for py in 0..ph {
         let ly = (py as f32 + 0.5) / scale;
         for px in 0..pw {
             let lx = (px as f32 + 0.5) / scale;
-            let sd = island_sd(cfg, side, region.as_ref(), lx, ly, bx, by, bw, bh, radius);
-            let sd_shadow = island_sd(cfg, side, region.as_ref(), lx, ly - 2.0, bx, by, bw, bh, radius);
+            let sd = sd_round_rect(lx, ly, bx, by, bw, bh, radius);
+            let sd_shadow = sd_round_rect(lx, ly - 2.0, bx, by, bw, bh, radius);
             let shadow = if shadow_alpha > 0.0 {
                 shadow_alpha * (1.0 - smoothstep01((sd_shadow / spad).clamp(0.0, 1.0)))
             } else { 0.0 };
@@ -891,7 +728,6 @@ fn draw_island_base(
 fn apply_content_edge_fade(
     canvas: &mut Canvas,
     cfg: &OsdConfig,
-    side: usize,
     bx: f32,
     by: f32,
     bw: f32,
@@ -903,13 +739,12 @@ fn apply_content_edge_fade(
     let ph = canvas.pixmap.height() as i32;
     let feather = cfg.px(cfg.bar.edge_feather).max(0.001);
     let min_alpha = cfg.bar.text_edge_min_alpha.clamp(0.0, 1.0);
-    let region = island_region(cfg, side, bx, by, bw, bh);
     let data = canvas.pixmap.data_mut();
     for py in 0..ph {
         let ly = (py as f32 + 0.5) / scale;
         for px in 0..pw {
             let lx = (px as f32 + 0.5) / scale;
-            let sd = island_sd(cfg, side, region.as_ref(), lx, ly, bx, by, bw, bh, radius);
+            let sd = sd_round_rect(lx, ly, bx, by, bw, bh, radius);
             if sd >= 0.0 { continue; }
             let edge_mask = (min_alpha + (1.0 - min_alpha) * smoothstep01((-sd / feather).clamp(0.0, 1.0))).clamp(0.0, 1.0);
             if edge_mask >= 0.999 { continue; }

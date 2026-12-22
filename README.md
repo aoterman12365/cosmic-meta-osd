@@ -187,7 +187,6 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `text_color` | `rgba(255,255,255,0.92)` | Default bar text color; per-widget `widgets.<name>.text_color` overrides it |
 | `edge_feather` / `edge_min_alpha` | `10` / `0.15` | Island edge feather width (logical px) and minimum edge background alpha ratio |
 | `text_edge_fade` / `text_edge_min_alpha` | `true` / `0.25` | Text/content also fades with the feathered edge, allowing content in the gradient edge zone |
-| `meniscus_enabled` / `meniscus_height` / `meniscus_strength` | `true` / `14` / `7` | Top-notch / surface-tension attachment: when an island crosses the top screen edge, only its edge/shadow contour flares symmetrically like a meniscus; no content reflow and no gravity sag |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | Soft shadow toggle, transparent padding and opacity |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
 | `font_size` | `12` | Default bar widget font size |

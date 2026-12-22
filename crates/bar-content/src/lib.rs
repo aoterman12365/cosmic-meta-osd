@@ -224,7 +224,7 @@ impl BarContent {
         let danger_color = rgba_css(cfg.center_alert.danger_color);
         let is_danger = *self.danger.get(name).unwrap_or(&false);
         let state_color = if is_danger { Some(danger_color.clone()) } else { None };
-        let icon = val_str(wc, "icon", "");
+        let mut icon = val_str(wc, "icon", "");
         let suffix = val_str(wc, "suffix", "");
         let prefix = val_str(wc, "prefix", "");
         let align = val_str(wc, "align", "right");
@@ -299,8 +299,11 @@ impl BarContent {
             }
             "battery" => {
                 if sys.battery_available && sys.is_fresh(now_ms_placeholder()) {
+                    if sys.battery_status.to_ascii_lowercase().contains("charging") {
+                        icon = "C".to_string();
+                    }
                     let dec = val_i64(wc, "decimals", 0).clamp(0, 3) as usize;
-                    let num = format_number(sys.battery_percent, dec, val_bool(wc, "pad_zero", false));
+                    let num = format_number(sys.battery_percent, dec, val_bool(wc, "pad_zero", true));
                     (join_icon(&icon, &prefix, &num, &suffix), color, align)
                 } else {
                     (join_icon(&icon, &prefix, "--", &suffix), color, align)
@@ -309,14 +312,13 @@ impl BarContent {
             "volume" => {
                 if sys.volume_available && sys.is_fresh(now_ms_placeholder()) {
                     if sys.volume_muted {
-                        let muted = val_str(wc, "muted_label", "MUTED");
-                        (join_icon(&icon, &prefix, &muted, &suffix), color, align)
-                    } else {
-                        let num = format_number(sys.volume_percent, 0, false);
-                        (join_icon(&icon, &prefix, &num, &suffix), color, align)
+                        icon = "$".to_string();
                     }
+                    let num = format_number(sys.volume_percent, 0, val_bool(wc, "pad_zero", true));
+                    (join_icon(&icon, &prefix, &num, &suffix), color, align)
                 } else {
-                    (join_icon(&icon, &prefix, "--", &suffix), color, align)
+                    let shown_icon = if icon.is_empty() { "S".to_string() } else { icon.clone() };
+                    (join_icon(&shown_icon, &prefix, "--", &suffix), color, align)
                 }
             }
             "network" => {

@@ -187,7 +187,6 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 | `text_color` | `rgba(255,255,255,0.92)` | bar 文字默认颜色；单个 widget 仍可用 `widgets.<name>.text_color` 覆盖 |
 | `edge_feather` / `edge_min_alpha` | `10` / `0.15` | 灵动岛边缘羽化宽度（逻辑像素）和边缘最低背景透明度比例 |
 | `text_edge_fade` / `text_edge_min_alpha` | `true` / `0.25` | 文字/内容在靠近羽化边缘时同步渐变变透明，可把文字放进羽化渐变区 |
-| `meniscus_enabled` / `meniscus_height` / `meniscus_strength` | `true` / `14` / `7` | 顶部刘海/表面张力黏附：当灵动岛越过屏幕上边缘时，只对边缘和阴影轮廓做左右对称的外扩弯月面，不改变内容布局，无重力下垂 |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | 软阴影开关、额外透明边距与透明度 |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
 | `font_size` | `12` | bar widget 默认字体大小 |

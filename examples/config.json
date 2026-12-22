@@ -168,7 +168,8 @@
         "cooldown_ms": 450
       },
       "icon": "S",
-      "slots": 4
+      "slots": 4,
+      "pad_zero": true
     },
     "battery": {
       "prefix": "",
@@ -178,7 +179,8 @@
         "cooldown_ms": 2500
       },
       "icon": "P",
-      "slots": 5
+      "slots": 5,
+      "pad_zero": true
     },
     "temperature": {
       "prefix": "",
@@ -268,52 +270,8 @@
     "text_color": "rgba(255, 255, 255, 0.92)",
     "edge_feather": 12,
     "edge_min_alpha": 0.15,
-    "meniscus_enabled": true,
-    "meniscus_height": 14,
-    "meniscus_strength": 7,
     "text_edge_fade": true,
-    "text_edge_min_alpha": 0.25,
-    "capsule_curves": {
-      "left": {
-        "enabled": true,
-        "curve_x": 18,
-        "control": [
-          0.55,
-          0.0,
-          0.35,
-          1.0
-        ],
-        "origin_x": 0,
-        "origin_y": 0,
-        "c2": true
-      },
-      "center": {
-        "enabled": true,
-        "curve_x": 14,
-        "control": [
-          0.5,
-          0.0,
-          0.35,
-          1.0
-        ],
-        "origin_x": 0,
-        "origin_y": 0,
-        "c2": true
-      },
-      "right": {
-        "enabled": true,
-        "curve_x": 18,
-        "control": [
-          0.55,
-          0.0,
-          0.35,
-          1.0
-        ],
-        "origin_x": 0,
-        "origin_y": 0,
-        "c2": true
-      }
-    }
+    "text_edge_min_alpha": 0.25
   },
   "osd_anchor": {
     "mode": "absolute",
