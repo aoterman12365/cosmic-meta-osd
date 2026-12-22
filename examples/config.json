@@ -272,7 +272,39 @@
     "meniscus_height": 14,
     "meniscus_strength": 7,
     "text_edge_fade": true,
-    "text_edge_min_alpha": 0.25
+    "text_edge_min_alpha": 0.25,
+    "capsule_curves": {
+      "left": {
+        "enabled": true,
+        "curve_x": 18,
+        "control": [
+          0.55,
+          0.0,
+          0.35,
+          1.0
+        ]
+      },
+      "center": {
+        "enabled": true,
+        "curve_x": 14,
+        "control": [
+          0.5,
+          0.0,
+          0.35,
+          1.0
+        ]
+      },
+      "right": {
+        "enabled": true,
+        "curve_x": 18,
+        "control": [
+          0.55,
+          0.0,
+          0.35,
+          1.0
+        ]
+      }
+    }
   },
   "osd_anchor": {
     "mode": "absolute",

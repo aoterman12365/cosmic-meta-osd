@@ -194,6 +194,50 @@ impl Default for CenterAlertConfig {
 }
 
 #[derive(Clone, Debug)]
+pub struct CapsuleCurve {
+    pub enabled: bool,
+    pub curve_x: f32,
+    pub control: [f32; 4],
+}
+
+impl Default for CapsuleCurve {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            curve_x: 16.0,
+            control: [0.55, 0.0, 0.35, 1.0],
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CapsuleCurves {
+    pub left: CapsuleCurve,
+    pub center: CapsuleCurve,
+    pub right: CapsuleCurve,
+}
+
+impl Default for CapsuleCurves {
+    fn default() -> Self {
+        Self {
+            left: CapsuleCurve::default(),
+            center: CapsuleCurve {
+                enabled: true,
+                curve_x: 12.0,
+                control: [0.50, 0.0, 0.35, 1.0],
+            },
+            right: CapsuleCurve::default(),
+        }
+    }
+}
+
+fn parse_curve_object(v: &Value, dst: &mut CapsuleCurve) {
+    dst.enabled = val_bool(Some(v), "enabled", dst.enabled);
+    dst.curve_x = val_f32(Some(v), "curve_x", dst.curve_x);
+    parse_bezier(v.get("control"), &mut dst.control);
+}
+
+#[derive(Clone, Debug)]
 pub struct BarConfig {
     pub enabled: bool,
     pub hide_on_fullscreen: bool,
@@ -215,6 +259,7 @@ pub struct BarConfig {
     pub meniscus_enabled: bool,
     pub meniscus_height: f32,
     pub meniscus_strength: f32,
+    pub capsule_curves: CapsuleCurves,
     pub shadow: bool,
     pub shadow_pad: f32,
     pub shadow_opacity: f32,
@@ -251,6 +296,7 @@ impl Default for BarConfig {
             meniscus_enabled: true,
             meniscus_height: 14.0,
             meniscus_strength: 7.0,
+            capsule_curves: CapsuleCurves::default(),
             shadow: true,
             shadow_pad: 10.0,
             shadow_opacity: 0.24,
@@ -629,6 +675,17 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.bar.meniscus_enabled = val_bool(b, "meniscus_enabled", c.bar.meniscus_enabled);
         c.bar.meniscus_height = val_f32(b, "meniscus_height", c.bar.meniscus_height);
         c.bar.meniscus_strength = val_f32(b, "meniscus_strength", c.bar.meniscus_strength);
+        if let Some(cc) = bar.get("capsule_curves").filter(|v| v.is_object()) {
+            if let Some(v) = cc.get("left").filter(|v| v.is_object()) {
+                parse_curve_object(v, &mut c.bar.capsule_curves.left);
+            }
+            if let Some(v) = cc.get("center").filter(|v| v.is_object()) {
+                parse_curve_object(v, &mut c.bar.capsule_curves.center);
+            }
+            if let Some(v) = cc.get("right").filter(|v| v.is_object()) {
+                parse_curve_object(v, &mut c.bar.capsule_curves.right);
+            }
+        }
         let parse_slots = |key: &str, dst: &mut Vec<String>| {
             if let Some(arr) = bar.get(key).and_then(|v| v.as_array()) {
                 let list: Vec<String> = arr
@@ -710,6 +767,17 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.text_edge_min_alpha = c.bar.text_edge_min_alpha.clamp(0.0, 1.0);
     c.bar.meniscus_height = c.bar.meniscus_height.clamp(0.0, 96.0);
     c.bar.meniscus_strength = c.bar.meniscus_strength.clamp(0.0, 64.0);
+    for cv in [
+        &mut c.bar.capsule_curves.left,
+        &mut c.bar.capsule_curves.center,
+        &mut c.bar.capsule_curves.right,
+    ] {
+        cv.curve_x = cv.curve_x.clamp(0.0, 64.0);
+        cv.control[0] = cv.control[0].clamp(0.0, 1.0);
+        cv.control[1] = cv.control[1].clamp(0.0, 1.0);
+        cv.control[2] = cv.control[2].clamp(0.0, 1.0);
+        cv.control[3] = cv.control[3].clamp(0.0, 1.0);
+    }
     c.bar.shadow_pad = c.bar.shadow_pad.clamp(0.0, 48.0);
     c.bar.shadow_opacity = c.bar.shadow_opacity.clamp(0.0, 1.0);
     c.bar.click_radius = c.bar.click_radius.clamp(4.0, 64.0);
