@@ -21,6 +21,7 @@ pub struct MetricWidget {
     max: f32,
     decimals: usize,
     show_icon: bool,
+    pad_zero: bool,
     icon_scale: f32,
     font_size: f32,
     text_color: Option<Rgba>,
@@ -46,6 +47,7 @@ impl MetricWidget {
             max,
             decimals,
             show_icon: true,
+            pad_zero: matches!(metric, Metric::Cpu | Metric::Memory),
             icon_scale: 1.0,
             font_size: 12.0,
             text_color: None,
@@ -89,7 +91,14 @@ impl MetricWidget {
             } else {
                 0.0
             };
-            self.text = format!("{}{:.*}{}", self.prefix, self.decimals, value, self.suffix);
+            let mut num = format!("{:.*}", self.decimals, value);
+            if self.pad_zero {
+                let integer_len = num.split('.').next().unwrap_or("").len();
+                if integer_len == 1 {
+                    num.insert(0, '0');
+                }
+            }
+            self.text = format!("{}{}{}", self.prefix, num, self.suffix);
         } else {
             self.ratio = 0.0;
             self.text = "--".into();
@@ -229,6 +238,11 @@ impl Widget for MetricWidget {
         let def_dec = if self.metric == Metric::Memory { 1 } else { 0 };
         self.decimals = val_i64(c, "decimals", def_dec).clamp(0, 3) as usize;
         self.show_icon = val_bool(c, "show_icon", true);
+        self.pad_zero = val_bool(
+            c,
+            "pad_zero",
+            matches!(self.metric, Metric::Cpu | Metric::Memory),
+        );
         self.icon_scale = val_f32(c, "icon_scale", 1.0).clamp(0.5, 2.5);
         self.font_size = val_f32(c, "font_size", osd.bar.font_size).clamp(4.0, 64.0);
         self.text_color = cfg

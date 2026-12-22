@@ -189,7 +189,8 @@
         "high": 78,
         "delta": 22,
         "cooldown_ms": 4500
-      }
+      },
+      "pad_zero": true
     },
     "memory": {
       "prefix": "",
@@ -199,7 +200,8 @@
         "delta": 6,
         "cooldown_ms": 7000
       },
-      "decimals": 1
+      "decimals": 1,
+      "pad_zero": true
     },
     "bar-workspaces": {
       "current_only": true,
