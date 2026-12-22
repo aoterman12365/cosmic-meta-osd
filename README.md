@@ -67,7 +67,7 @@ cosmic-meta-osd (this repository, Rust workspace)
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
-- 🪟 **Floating top bar**: three independent `overlay` layer-shell islands (left/center/right) plus a transparent center click hotspot; flush to the top edge by default (`margin_top=0`) without reserving window space; island slots, content, background opacity and shadow are configurable
+- 🪟 **Floating top bar**: three independent `overlay` layer-shell islands (left/center/right) plus a transparent center click hotspot; the clickable dot is the absolute anchor (`anchor_x`/`anchor_y`) and moving it moves the whole bar, while left/right islands use offsets relative to the screen edges; no window space is reserved and content, background opacity and shadow are configurable
 - 🌊 **Ripple cues**: temperature/CPU/memory/battery/network/volume changes emit a top-down 2D water-surface ripple from the widget, spreading and decaying in time and space while wavelengths stretch; wave height maps continuously to visible-light wavelength for a flowing iridescent gradient, with phase-shifted overlapping ripples clipped to the floating islands only
 - 🧩 **Plugin layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; OSD built-ins: `system`, `separator`, `workspaces`, `media`; bar built-ins: `clock`, `network`, `volume`, `battery`, `temperature`, `cpu`, `memory`
 - ⚡ **Hot reload**: `config.json` reloads within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json`
@@ -153,6 +153,21 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 
 While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` to the daemon, whose provider translates them into the appropriate compositor command.
 
+### `osd_anchor`
+
+The OSD and bar can use separate absolute anchors, or the OSD anchor can be positioned relative to the bar anchor (the clickable dot). The OSD anchor is its **top-center** point. Omitting `osd_anchor` preserves the legacy `position` + `margin_*` behavior.
+
+```json
+"osd_anchor": { "mode": "absolute", "x": "center", "y": 48 }
+```
+
+```json
+"osd_anchor": { "mode": "bar", "dx": 0, "dy": 38 }
+```
+
+- `mode: "absolute"`: `x` is `"center"`, `"left"`, `"right"` or a logical pixel number; `y` is the top-center distance from the top edge.
+- `mode: "bar"` (also accepts `"relative"` / `"relative_to_bar"`): `dx`/`dy` offset the OSD top-center from the bar's clickable dot anchor; moving the bar anchor moves the OSD with it.
+
 ### `bar`
 
 The floating top bar shares the config file and process with the OSD. When enabled it creates three independent floating islands (left/center/right) plus a transparent hotspot fixed at the horizontal screen center (clicking it shows the OSD, leaving it starts the delayed hide; the visual islands never take pointer input).
@@ -161,19 +176,20 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | --- | --- | --- |
 | `enabled` | `false` | Enable the floating bar (enabled in the example config) |
 | `hide_on_fullscreen` | `false` | Hide while a fullscreen window is active; visible by default, opt-in here |
-| `margin_top` | `0` | Logical distance of the whole island from the top edge; may be negative, translating the island and its text together and letting the screen edge clip it without changing its rounded shape |
-| `margin_left` / `margin_right` | `0` / `0` | Logical distance of the left/right islands from the screen edges; may be negative to move the whole island and its text slightly off-screen without changing its shape |
+| `anchor_x` | `"center"` | Absolute horizontal position of the clickable dot (and center island center): `"center"`, `"left"`, `"right"` or a logical pixel number; the only absolute horizontal anchor of the bar |
+| `anchor_y` | `12` | Absolute logical y of the clickable dot center from the top edge; may be negative; every island and its text moves vertically around it without changing its rounded shape |
+| `left_offset` / `right_offset` | `0` / `0` | Offsets of the left/right islands relative to the screen edges (may be negative); they share `anchor_y` as their vertical anchor |
 | `padding_x` / `padding_y` | `8` / `4` | Inner padding of each island |
 | `gap` | `10` | Gap between widgets inside one island |
 | `radius` | `14` | Island corner radius |
-| `border_width` | `1` | Border width |
+| `border_width` | `0` | Border width; no border by default |
 | `opacity` | `1.0` | Global opacity multiplier |
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | Island background/border colors |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `6` / `0.28` | Soft shadow toggle, transparent padding and opacity |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
 | `font_size` | `12` | Default bar widget font size |
 | `left` / `center` / `right` | `["network","volume"]` / `["clock"]` / `["battery","temperature","cpu","memory"]` | Widget lists for each slot; move widgets freely or leave slots empty; the center hotspot always stays available |
-| `ripple.*` | see below | Global ripple parameters |
+| `ripple.*` | see below | Global ripple parameters (per-widget overrides under `widgets.<name>.ripple`) |
 
 `bar.ripple`:
 
@@ -181,15 +197,18 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | --- | --- | --- |
 | `enabled` | `true` | Enable ripple effects |
 | `max_height` | `15` | Ripple height/intensity scale (default 15, higher is more visible, range 0–64) |
-| `speed` | `185` | Wavefront speed in logical pixels/second |
+| `speed` | `230` | Wavefront speed in logical pixels/second |
 | `initial_wavelength` | `34` | Initial wavelength |
 | `wavelength_time_growth` | `0.70` | Wavelength stretch factor per second |
 | `wavelength_space_growth` | `0.008` | Wavelength stretch factor per logical pixel of distance |
-| `decay_ms` | `1050` | Temporal amplitude decay constant in milliseconds |
-| `space_decay` | `320` | Spatial amplitude decay distance in logical pixels |
-| `duration_ms` | `3200` | Maximum lifetime of one ripple |
+| `decay_ms` | `1500` | Temporal amplitude decay constant in milliseconds |
+| `space_decay` | `650` | Spatial amplitude decay distance in logical pixels |
+| `duration_ms` | `4500` | Maximum lifetime of one ripple |
 | `opacity` | `0.55` | Overall ripple surface opacity |
 | `fps` | `30` | Animation frame rate only while ripples are active; no timer runs when idle |
+| `frequency` | `6.8` | Temporal wave frequency (Hz); phase flows as `k·r − 2π·f·t`, together with spatial wavelength determining outward motion |
+| `wavelength_min_nm` / `wavelength_max_nm` | `410` / `690` | Visible-light wavelength range (nm, 380–780) that wave height maps to continuously |
+| `cross_islands` | `true` | Whether a ripple may propagate across gaps to other islands; when false it stays inside its source island |
 
 Bar widgets are configured under `widgets.<name>` in the same table as OSD widgets. Values are shown without name prefixes by default; customize `prefix` / `suffix` as needed:
 
@@ -209,7 +228,7 @@ Bar widgets are configured under `widgets.<name>` in the same table as OSD widge
 - `network`: `wifi_label`, `ethernet_label`, `other_label`, `offline_label`, `unavailable_label`, `show_rate`, `rate_suffix`, `prefix`/`suffix`, `font_size`, `text_color`.
 - `volume`: `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
 - `battery` / `temperature` / `cpu` / `memory`: `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`.
-- Each changing widget may define a `ripple` object: `enabled`, `color_low`, `color_high`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed_scale`, `wavelength_scale`, `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; overlapping ripples are additively blended.
+- Each changing widget may define a `ripple` object to override its own ripple independently: `enabled`, `color_low`, `color_high`, `color`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed`, `wavelength`, `frequency`, `decay_ms`, `space_decay`, `duration_ms`, `wavelength_min_nm` / `wavelength_max_nm` (or `spectrum_min_nm` / `spectrum_max_nm`), `wavelength_time_growth`, `wavelength_space_growth`, `cross_islands`, plus compatible `speed_scale` / `wavelength_scale` / `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; ripples are top-down 2D circular wave surfaces whose height maps continuously to spectral color, blended when overlapping.
 
 Trigger a widget ripple manually for testing:
 

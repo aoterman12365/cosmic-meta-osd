@@ -1,5 +1,7 @@
 use bar_ripple::{RippleField, RippleSource};
-use osd_core::config::{parse_color, val_bool, val_f32, val_i64, widget_config, OsdConfig, Rgba};
+use osd_core::config::{
+    parse_color, val_bool, val_f32, val_i64, widget_config, BarAnchorX, OsdConfig, Rgba,
+};
 use osd_core::render::{Canvas, Rect, Size};
 use osd_core::runtime::RuntimeState;
 use osd_core::{DrawEnv, IconStore, MeasureEnv, TextEngine, Widget, WidgetRegistry};
@@ -47,6 +49,7 @@ pub struct BarModel {
     layouts: [Option<SideLayout>; SIDES],
     body_h: f32,
     positions: HashMap<String, f32>,
+    bounds: HashMap<String, (f32, f32)>,
     ripple: RippleField,
     triggers: HashMap<String, TriggerState>,
     last_system_updated_ms: i64,
@@ -67,6 +70,7 @@ impl BarModel {
             layouts: [None, None, None],
             body_h: 0.0,
             positions: HashMap::new(),
+            bounds: HashMap::new(),
             ripple: RippleField::new(),
             triggers: HashMap::new(),
             last_system_updated_ms: i64::MIN,
@@ -135,25 +139,10 @@ impl BarModel {
         };
         let wcfg = widget_config(cfg, name).cloned().unwrap_or(Value::Null);
         let rcfg = wcfg.get("ripple").cloned().unwrap_or(Value::Null);
-        let rc = Some(&rcfg);
-        if !val_bool(rc, "enabled", true) {
+        let bounds = self.bounds.get(name).copied();
+        let Some(src) = make_source(cfg, &rcfg, name, x, now_ms, amplitude, bounds) else {
             return false;
-        }
-        let (def_low, def_high) = default_colors(name);
-        let low = rcfg
-            .get("color_low")
-            .and_then(|v| v.as_str())
-            .and_then(parse_color)
-            .unwrap_or(def_low);
-        let high = rcfg
-            .get("color_high")
-            .and_then(|v| v.as_str())
-            .and_then(parse_color)
-            .unwrap_or(def_high);
-        let mut src = RippleSource::new(x, now_ms, low, high, amplitude.clamp(0.05, 2.0));
-        src.speed_scale = val_f32(rc, "speed_scale", 1.0).clamp(0.2, 4.0);
-        src.wavelength_scale = val_f32(rc, "wavelength_scale", 1.0).clamp(0.2, 4.0);
-        src.decay_scale = val_f32(rc, "decay_scale", 1.0).clamp(0.2, 4.0);
+        };
         self.ripple.push(src);
         true
     }
@@ -167,7 +156,7 @@ impl BarModel {
             self.ripple.clear();
             return false;
         }
-        self.ripple.prune(now_ms, &cfg.bar.ripple);
+        self.ripple.prune(now_ms);
         !self.ripple.is_empty()
     }
 
@@ -214,11 +203,15 @@ impl BarModel {
         };
         self.body_h = body_h;
         self.positions.clear();
-        let spad = cfg.px(cfg.bar.shadow_pad);
-        let margin_left = cfg.bar.margin_left as f32;
-        let margin_right = cfg.bar.margin_right as f32;
-        let margin_top = cfg.bar.margin_top as f32;
-        let _ = margin_top;
+        self.bounds.clear();
+        let anchor_x = match cfg.bar.anchor_x {
+            BarAnchorX::Center => output_w / 2.0,
+            BarAnchorX::Left => 0.0,
+            BarAnchorX::Right => output_w,
+            BarAnchorX::Px(x) => x,
+        };
+        let margin_left = cfg.bar.left_offset;
+        let margin_right = cfg.bar.right_offset;
         for side in 0..SIDES {
             let mut entries: Vec<(String, Size)> = Vec::new();
             for item in measured[side].drain(..) {
@@ -248,16 +241,18 @@ impl BarModel {
                 x += sz.w + gap;
             }
             // Global x of the body's left edge on screen.
-            let _ = spad;
             let global_body_x = match side {
                 SIDE_LEFT => margin_left,
-                SIDE_CENTER => (output_w - body_w) / 2.0,
+                SIDE_CENTER => anchor_x - body_w / 2.0,
                 _ => output_w - margin_right - body_w,
             };
             for (name, rect) in &rects {
                 self.positions
                     .entry(name.clone())
                     .or_insert(global_body_x + rect.x + rect.w / 2.0);
+                self.bounds
+                    .entry(name.clone())
+                    .or_insert((global_body_x, global_body_x + body_w));
             }
             self.layouts[side] = Some(SideLayout {
                 widgets: rects,
@@ -301,17 +296,6 @@ impl BarModel {
             if !enabled {
                 continue;
             }
-            let (def_low, def_high) = default_colors(kind);
-            let low = rcfg
-                .get("color_low")
-                .and_then(|v| v.as_str())
-                .and_then(parse_color)
-                .unwrap_or(def_low);
-            let high = rcfg
-                .get("color_high")
-                .and_then(|v| v.as_str())
-                .and_then(parse_color)
-                .unwrap_or(def_high);
             let st = self.triggers.entry(name.clone()).or_default();
             if now_ms < st.cooldown_until {
                 // Keep baselines updated even during cooldown.
@@ -412,14 +396,10 @@ impl BarModel {
                 _ => {}
             }
             if let Some(amp) = amplitude {
-                let speed = val_f32(rc, "speed_scale", 1.0).clamp(0.2, 4.0);
-                let wavelength = val_f32(rc, "wavelength_scale", 1.0).clamp(0.2, 4.0);
-                let decay = val_f32(rc, "decay_scale", 1.0).clamp(0.2, 4.0);
-                let mut src = RippleSource::new(x, now_ms, low, high, amp);
-                src.speed_scale = speed;
-                src.wavelength_scale = wavelength;
-                src.decay_scale = decay;
-                self.ripple.push(src);
+                let bounds = self.bounds.get(&name).copied();
+                if let Some(src) = make_source(cfg, &rcfg, kind, x, now_ms, amp, bounds) {
+                    self.ripple.push(src);
+                }
                 st.cooldown_until = now_ms + cooldown_ms;
             }
         }
@@ -551,6 +531,82 @@ fn update_baseline(st: &mut TriggerState, kind: &str, sys: &osd_core::SystemInfo
         }
         _ => {}
     }
+}
+
+fn make_source(
+    cfg: &OsdConfig,
+    rcfg: &Value,
+    kind: &str,
+    x: f32,
+    now_ms: i64,
+    amplitude: f32,
+    bounds: Option<(f32, f32)>,
+) -> Option<RippleSource> {
+    let rc = Some(rcfg);
+    if !val_bool(rc, "enabled", true) {
+        return None;
+    }
+    let (def_low, def_high) = default_colors(kind);
+    let low = rcfg
+        .get("color_low")
+        .or_else(|| rcfg.get("color"))
+        .and_then(|v| v.as_str())
+        .and_then(parse_color)
+        .unwrap_or(def_low);
+    let high = rcfg
+        .get("color_high")
+        .and_then(|v| v.as_str())
+        .and_then(parse_color)
+        .unwrap_or(def_high);
+    let mut src = RippleSource::new(
+        x,
+        now_ms,
+        low,
+        high,
+        amplitude.clamp(0.05, 2.0),
+        &cfg.bar.ripple,
+    );
+    let speed_scale = val_f32(rc, "speed_scale", 1.0).clamp(0.2, 4.0);
+    let wavelength_scale = val_f32(rc, "wavelength_scale", 1.0).clamp(0.2, 4.0);
+    let decay_scale = val_f32(rc, "decay_scale", 1.0).clamp(0.2, 4.0);
+    src.speed = val_f32(rc, "speed", src.speed).clamp(1.0, 4096.0) * speed_scale;
+    src.wavelength = val_f32(
+        rc,
+        "wavelength",
+        val_f32(rc, "initial_wavelength", src.wavelength),
+    )
+    .clamp(2.0, 512.0)
+        * wavelength_scale;
+    src.frequency = val_f32(rc, "frequency", src.frequency).clamp(0.05, 60.0);
+    src.decay_ms = val_f32(rc, "decay_ms", src.decay_ms).clamp(50.0, 30000.0) * decay_scale;
+    src.space_decay = val_f32(rc, "space_decay", src.space_decay).clamp(8.0, 4096.0);
+    src.duration_ms = val_f32(rc, "duration_ms", src.duration_ms).clamp(100.0, 60000.0);
+    src.wavelength_time_growth =
+        val_f32(rc, "wavelength_time_growth", src.wavelength_time_growth).clamp(0.0, 16.0);
+    src.wavelength_space_growth =
+        val_f32(rc, "wavelength_space_growth", src.wavelength_space_growth).clamp(0.0, 1.0);
+    let wmin = val_f32(
+        rc,
+        "wavelength_min_nm",
+        val_f32(rc, "spectrum_min_nm", src.spectrum_min_nm),
+    );
+    let wmax = val_f32(
+        rc,
+        "wavelength_max_nm",
+        val_f32(rc, "spectrum_max_nm", src.spectrum_max_nm),
+    );
+    let wmin = wmin.clamp(380.0, 750.0);
+    let wmax = wmax.clamp(380.0, 780.0);
+    if wmax >= wmin + 20.0 {
+        src.spectrum_min_nm = wmin;
+        src.spectrum_max_nm = wmax;
+    }
+    src.propagate = val_bool(rc, "cross_islands", src.propagate);
+    if let Some((minx, maxx)) = bounds {
+        src.origin_min_x = minx;
+        src.origin_max_x = maxx;
+    }
+    Some(src)
 }
 
 fn default_colors(kind: &str) -> (Rgba, Rgba) {

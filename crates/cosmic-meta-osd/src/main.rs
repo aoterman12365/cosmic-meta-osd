@@ -1,4 +1,4 @@
-use osd_core::config::load_config;
+use osd_core::config::{load_config, BarAnchorX, OsdAnchor};
 use osd_core::render::{Canvas, Rect as DrawRect, RENDER_SCALE};
 use osd_core::{
     monotonic_ms, read_file_limited, DrawEnv, IconStore, MeasureEnv, OsdConfig, RuntimePaths,
@@ -472,6 +472,7 @@ struct BarIslandSurface {
     closed: bool,
     req_w: u32,
     req_h: u32,
+    margin_left: i32,
 }
 
 struct BarHotspot {
@@ -480,6 +481,7 @@ struct BarHotspot {
     configured: bool,
     closed: bool,
     req_d: u32,
+    margin_left: i32,
     margin_top: i32,
     buffer: Option<ShmBuffer>,
 }
@@ -588,6 +590,70 @@ impl App {
         self.clear_pointer_hover();
     }
 
+    fn bar_anchor_screen_x(&self) -> f32 {
+        match self.cfg.bar.anchor_x {
+            BarAnchorX::Center => self.output_w / 2.0,
+            BarAnchorX::Left => 0.0,
+            BarAnchorX::Right => self.output_w,
+            BarAnchorX::Px(x) => x,
+        }
+    }
+
+    fn osd_placement(
+        &self,
+        w: u32,
+    ) -> (
+        zwlr_layer_surface_v1::Anchor,
+        i32,
+        i32,
+        i32,
+        i32,
+    ) {
+        let top = zwlr_layer_surface_v1::Anchor::Top;
+        let left = zwlr_layer_surface_v1::Anchor::Left;
+        let right = zwlr_layer_surface_v1::Anchor::Right;
+        match &self.cfg.osd_anchor {
+            OsdAnchor::Legacy => {
+                let pos = self.cfg.position.as_str();
+                let mut anchor = if pos.contains("bottom") {
+                    zwlr_layer_surface_v1::Anchor::Bottom
+                } else {
+                    top
+                };
+                if pos.contains("left") {
+                    anchor |= left;
+                } else if pos.contains("right") {
+                    anchor |= right;
+                }
+                (
+                    anchor,
+                    self.cfg.margin_top,
+                    self.cfg.margin_right,
+                    self.cfg.margin_bottom,
+                    self.cfg.margin_left,
+                )
+            }
+            OsdAnchor::Absolute { x, y } => {
+                let my = y.round() as i32;
+                match x {
+                    BarAnchorX::Center => (top, my, 0, 0, 0),
+                    BarAnchorX::Left => (top | left, my, 0, 0, 0),
+                    BarAnchorX::Right => (top | right, my, 0, 0, 0),
+                    BarAnchorX::Px(px) => {
+                        let ml = (px - w as f32 / 2.0).round() as i32;
+                        (top | left, my, 0, 0, ml)
+                    }
+                }
+            }
+            OsdAnchor::Bar { dx, dy } => {
+                let px = self.bar_anchor_screen_x() + dx;
+                let py = self.cfg.bar.anchor_y + dy;
+                let ml = (px - w as f32 / 2.0).round() as i32;
+                (top | left, py.round() as i32, 0, 0, ml)
+            }
+        }
+    }
+
     fn create_surface(&mut self, qh: &QueueHandle<Self>, w: u32, h: u32) {
         self.destroy_surface();
         self.req_w = w.max(8);
@@ -602,25 +668,9 @@ impl App {
             qh,
             (),
         );
-        let pos = self.cfg.position.as_str();
-        let mut anchor = zwlr_layer_surface_v1::Anchor::empty();
-        if pos.contains("bottom") {
-            anchor |= zwlr_layer_surface_v1::Anchor::Bottom;
-        } else {
-            anchor |= zwlr_layer_surface_v1::Anchor::Top;
-        }
-        if pos.contains("left") {
-            anchor |= zwlr_layer_surface_v1::Anchor::Left;
-        } else if pos.contains("right") {
-            anchor |= zwlr_layer_surface_v1::Anchor::Right;
-        }
+        let (anchor, mt, mr, mb, ml) = self.osd_placement(self.req_w);
         ls.set_anchor(anchor);
-        ls.set_margin(
-            self.cfg.margin_top,
-            self.cfg.margin_right,
-            self.cfg.margin_bottom,
-            self.cfg.margin_left,
-        );
+        ls.set_margin(mt, mr, mb, ml);
         ls.set_exclusive_zone(0);
         ls.set_keyboard_interactivity(
             zwlr_layer_surface_v1::KeyboardInteractivity::None,
@@ -1091,6 +1141,7 @@ impl App {
         side: usize,
         w: u32,
         h: u32,
+        margin_left: i32,
     ) {
         self.destroy_bar_island(side);
         let surface = self.compositor.create_surface(qh, ());
@@ -1107,10 +1158,13 @@ impl App {
         match side {
             osd_bar::SIDE_LEFT => anchor |= zwlr_layer_surface_v1::Anchor::Left,
             osd_bar::SIDE_RIGHT => anchor |= zwlr_layer_surface_v1::Anchor::Right,
-            _ => {}
+            _ => {
+                anchor |= zwlr_layer_surface_v1::Anchor::Left;
+            }
         }
         ls.set_anchor(anchor);
-        ls.set_margin(0, 0, 0, 0);
+        let ml = if side == osd_bar::SIDE_CENTER { margin_left } else { 0 };
+        ls.set_margin(0, 0, 0, ml);
         ls.set_exclusive_zone(0);
         ls.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::None);
         ls.set_size(w, h);
@@ -1124,10 +1178,17 @@ impl App {
         self.bar_islands[side].closed = false;
         self.bar_islands[side].req_w = w;
         self.bar_islands[side].req_h = h;
+        self.bar_islands[side].margin_left = ml;
         let _ = self.conn.flush();
     }
 
-    fn create_bar_hotspot(&mut self, qh: &QueueHandle<Self>, d: u32, margin_top: i32) {
+    fn create_bar_hotspot(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        d: u32,
+        margin_left: i32,
+        margin_top: i32,
+    ) {
         self.destroy_bar_hotspot();
         let surface = self.compositor.create_surface(qh, ());
         surface.set_buffer_scale(RENDER_SCALE as i32);
@@ -1139,8 +1200,10 @@ impl App {
             qh,
             (),
         );
-        ls.set_anchor(zwlr_layer_surface_v1::Anchor::Top);
-        ls.set_margin(margin_top, 0, 0, 0);
+        ls.set_anchor(
+            zwlr_layer_surface_v1::Anchor::Top | zwlr_layer_surface_v1::Anchor::Left,
+        );
+        ls.set_margin(margin_top, 0, 0, margin_left);
         ls.set_exclusive_zone(0);
         ls.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::None);
         ls.set_size(d, d);
@@ -1177,6 +1240,7 @@ impl App {
             configured: false,
             closed: false,
             req_d: d,
+            margin_left,
             margin_top,
             buffer,
         });
@@ -1218,27 +1282,42 @@ impl App {
         self.bar_visible = true;
         let _ = ripple_count;
         let spad = self.cfg.px(self.cfg.bar.shadow_pad);
-        let margin_top = self.cfg.bar.margin_top as f32;
-        let margin_left = self.cfg.bar.margin_left as f32;
-        let margin_right = self.cfg.bar.margin_right as f32;
+        let ay = self.cfg.bar.anchor_y;
+        let body_y = ay - body_h / 2.0;
+        let ax = self.bar_anchor_screen_x();
+        let left_offset = self.cfg.bar.left_offset;
+        let right_offset = self.cfg.bar.right_offset;
         for side in 0..osd_bar::SIDES {
             match &layouts[side] {
                 Some(layout) => {
-                    let sw = match side {
-                        osd_bar::SIDE_LEFT => margin_left + layout.body_w + spad,
-                        osd_bar::SIDE_RIGHT => spad + layout.body_w + margin_right,
-                        _ => layout.body_w + 2.0 * spad,
+                    let body_w = layout.body_w;
+                    let (sw, sh, ml) = match side {
+                        osd_bar::SIDE_LEFT => (
+                            left_offset + body_w + spad,
+                            body_y + layout.body_h + spad,
+                            0i32,
+                        ),
+                        osd_bar::SIDE_RIGHT => (
+                            spad + body_w + right_offset,
+                            body_y + layout.body_h + spad,
+                            0i32,
+                        ),
+                        _ => {
+                            let gx = ax - body_w / 2.0;
+                            let ml = (gx - spad).round().max(0.0) as i32;
+                            (body_w + 2.0 * spad, body_y + layout.body_h + spad, ml)
+                        }
                     };
-                    let sh = margin_top + layout.body_h + spad;
                     let sw = sw.ceil().max(8.0) as u32;
                     let sh = sh.ceil().max(8.0) as u32;
                     let cur = &self.bar_islands[side];
                     let need = cur.surface.is_none()
                         || cur.closed
                         || cur.req_w != sw
-                        || cur.req_h != sh;
+                        || cur.req_h != sh
+                        || cur.margin_left != ml;
                     if need {
-                        self.create_bar_island_surface(qh, side, sw, sh);
+                        self.create_bar_island_surface(qh, side, sw, sh, ml);
                     }
                 }
                 None => {
@@ -1252,23 +1331,27 @@ impl App {
         }
         let click_r = self.cfg.px(self.cfg.bar.click_radius).max(4.0);
         let d = (click_r * 2.0).ceil().max(8.0) as u32;
-        let mt = (margin_top + body_h / 2.0 - click_r)
-            .max(0.0)
-            .round() as i32;
+        let ml = (ax - click_r).round().max(0.0) as i32;
+        let mt = (ay - click_r).round().max(0.0) as i32;
         let need_hot = match &self.bar_hotspot {
-            Some(h) => h.closed || h.req_d != d || h.margin_top != mt,
+            Some(h) => {
+                h.closed
+                    || h.req_d != d
+                    || h.margin_left != ml
+                    || h.margin_top != mt
+            }
             None => true,
         };
         if need_hot {
-            self.create_bar_hotspot(qh, d, mt);
+            self.create_bar_hotspot(qh, d, ml, mt);
         }
     }
 
     fn bar_global_body_x(&self, side: usize, body_w: f32) -> f32 {
         match side {
-            osd_bar::SIDE_LEFT => self.cfg.bar.margin_left as f32,
-            osd_bar::SIDE_CENTER => (self.output_w - body_w) / 2.0,
-            _ => self.output_w - self.cfg.bar.margin_right as f32 - body_w,
+            osd_bar::SIDE_LEFT => self.cfg.bar.left_offset,
+            osd_bar::SIDE_CENTER => self.bar_anchor_screen_x() - body_w / 2.0,
+            _ => self.output_w - self.cfg.bar.right_offset - body_w,
         }
     }
 
@@ -1283,9 +1366,9 @@ impl App {
             return;
         }
         let spad = self.cfg.px(self.cfg.bar.shadow_pad);
-        let margin_top = self.cfg.bar.margin_top as f32;
-        let margin_left = self.cfg.bar.margin_left as f32;
-        let margin_right = self.cfg.bar.margin_right as f32;
+        let ay = self.cfg.bar.anchor_y;
+        let left_offset = self.cfg.bar.left_offset;
+        let right_offset = self.cfg.bar.right_offset;
         let (body_w, surf_w, surf_h, global_x, body_x, body_y) = {
             let Some(model) = self.bar_model.as_ref() else {
                 return;
@@ -1294,20 +1377,19 @@ impl App {
                 return;
             };
             let body_w = layout.body_w;
-            let sw = match side {
-                osd_bar::SIDE_LEFT => margin_left + body_w + spad,
-                osd_bar::SIDE_RIGHT => spad + body_w + margin_right,
-                _ => body_w + 2.0 * spad,
+            let by = ay - layout.body_h / 2.0;
+            let (sw, sh, bx) = match side {
+                osd_bar::SIDE_LEFT => (left_offset + body_w + spad, by + layout.body_h + spad, left_offset),
+                osd_bar::SIDE_RIGHT => (spad + body_w + right_offset, by + layout.body_h + spad, spad),
+                _ => {
+                    let gx = self.bar_anchor_screen_x() - body_w / 2.0;
+                    let ml = self.bar_islands[side].margin_left as f32;
+                    (body_w + 2.0 * spad, by + layout.body_h + spad, gx - ml)
+                }
             };
-            let sh = margin_top + layout.body_h + spad;
             let sw = sw.ceil().max(8.0) as u32;
             let sh = sh.ceil().max(8.0) as u32;
             let gx = self.bar_global_body_x(side, body_w);
-            let bx = match side {
-                osd_bar::SIDE_LEFT => margin_left,
-                _ => spad,
-            };
-            let by = margin_top;
             (body_w, sw, sh, gx, bx, by)
         };
         let _ = body_w;

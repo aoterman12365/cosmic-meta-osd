@@ -67,7 +67,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；默认紧贴上边缘（`margin_top=0`），不占窗口空间；左/中/右位置、显示项、背景透明度、阴影均可配置
+- 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`）移动时带动整个 bar，左右浮动块用相对边缘的偏移定位，不占窗口空间；显示项、背景透明度、阴影均可配置
 - 🌊 **波纹提示**：温度/CPU/内存/电池/网络/音量变化时从对应 widget 发出俯视二维水面波纹：波面随时间与空间扩散、衰减，波长逐渐拉长；波高连续映射到可见光波长形成流动的虹彩渐变，不同组件的波纹相位不同并叠加；只在浮动块内显示
 - 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`，bar 内置 `clock`、`network`、`volume`、`battery`、`temperature`、`cpu`、`memory`
 - ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json`
@@ -153,6 +153,21 @@ cargo run -- --preview /tmp/osd.png
 
 热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。点击通过 `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` 发给后端，由后端 provider 转换为对应合成器的工作区切换命令。
 
+### `osd_anchor`
+
+OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对 bar 锚点（可点击圆点）定位。OSD 的锚点是其**顶部中心**。省略 `osd_anchor` 时继续使用旧版 `position` + `margin_*` 行为。
+
+```json
+"osd_anchor": { "mode": "absolute", "x": "center", "y": 48 }
+```
+
+```json
+"osd_anchor": { "mode": "bar", "dx": 0, "dy": 38 }
+```
+
+- `mode: "absolute"`：`x` 为 `"center"` / `"left"` / `"right"` 或逻辑像素数值，`y` 为顶部中心距屏幕上边缘的逻辑像素。
+- `mode: "bar"`（也接受 `"relative"` / `"relative_to_bar"`）：`dx` / `dy` 是 OSD 顶部中心相对 bar 可点击圆点锚点的偏移；移动 bar 锚点时 OSD 跟随。
+
 ### `bar`
 
 浮动顶栏与 OSD 共用配置文件和进程。`bar` 启用后创建左/中/右三个独立浮动块，以及一个固定在屏幕水平中心的透明点击热区（点击热区可呼出 OSD，指针离开后延迟隐藏；左右浮动块完全不拦截输入）。
@@ -161,19 +176,20 @@ cargo run -- --preview /tmp/osd.png
 | --- | --- | --- |
 | `enabled` | `false` | 是否启用顶栏（示例配置启用） |
 | `hide_on_fullscreen` | `false` | 全屏时是否隐藏；默认保持显示，需要时用户可自行打开 |
-| `margin_top` | `0` | 整个中间/左右浮动块距上边缘的逻辑像素；可为负值，整个浮动块连同文字一起上移，由屏幕边缘自然裁切，不改变圆角形状 |
-| `margin_left` / `margin_right` | `0` / `0` | 左/右浮动块距左右边缘的逻辑像素；可为负值，整个浮动块连同文字一起移出屏幕一点，不改变形状 |
+| `anchor_x` | `"center"` | 可点击圆点（以及中间浮动块中心）的绝对水平位置：`"center"`、`"left"`、`"right"` 或逻辑像素数值；这是 bar 唯一的绝对水平锚点 |
+| `anchor_y` | `12` | 可点击圆点中心距屏幕上边缘的绝对逻辑像素，可为负值；所有浮动块和文字以它为中心一起上下移动，不改变圆角形状 |
+| `left_offset` / `right_offset` | `0` / `0` | 左/右浮动块相对左右屏幕边缘的偏移（可负值）；它们与中间块共享 `anchor_y` 作为垂直锚点 |
 | `padding_x` / `padding_y` | `8` / `4` | 浮动块内部 padding |
 | `gap` | `10` | 同一浮动块内 widget 间距 |
 | `radius` | `14` | 浮动块圆角 |
-| `border_width` | `1` | 边框宽度 |
+| `border_width` | `0` | 边框宽度；默认无边框 |
 | `opacity` | `1.0` | 整体透明度倍率 |
 | `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | 浮动块背景/边框颜色 |
 | `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `6` / `0.28` | 软阴影开关、额外透明边距与透明度 |
 | `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
 | `font_size` | `12` | bar widget 默认字体大小 |
 | `left` / `center` / `right` | `["network","volume"]` / `["clock"]` / `["battery","temperature","cpu","memory"]` | 三组 widget 列表；可任意移动或留空，中心点击热区始终存在 |
-| `ripple.*` | 见下 | 波纹全局参数 |
+| `ripple.*` | 见下 | 波纹全局参数（组件可在 `widgets.<name>.ripple` 中单独覆盖） |
 
 `bar.ripple`：
 
@@ -181,15 +197,18 @@ cargo run -- --preview /tmp/osd.png
 | --- | --- | --- |
 | `enabled` | `true` | 是否启用波纹 |
 | `max_height` | `15` | 波纹强度/高度尺度（默认 15，越大越明显，允许 0–64） |
-| `speed` | `185` | 波前扩散速度（逻辑像素/秒） |
+| `speed` | `230` | 波前扩散速度（逻辑像素/秒） |
 | `initial_wavelength` | `34` | 初始波长 |
 | `wavelength_time_growth` | `0.70` | 波长随时间拉长系数（每秒） |
 | `wavelength_space_growth` | `0.008` | 波长随距离拉长系数（每逻辑像素） |
-| `decay_ms` | `1050` | 时间振幅衰减时间常数（毫秒） |
-| `space_decay` | `320` | 空间振幅衰减距离（逻辑像素） |
-| `duration_ms` | `3200` | 单次波纹最长存活时间 |
+| `decay_ms` | `1500` | 时间振幅衰减时间常数（毫秒） |
+| `space_decay` | `650` | 空间振幅衰减距离（逻辑像素） |
+| `duration_ms` | `4500` | 单次波纹最长存活时间 |
 | `opacity` | `0.55` | 波纹面整体透明度 |
 | `fps` | `30` | 仅有活动波纹时的动画帧率；无波纹时彻底停止动画定时器 |
+| `frequency` | `6.8` | 波的时间频率（Hz）；相位按 `k·r − 2π·f·t` 流动，和空间波长共同决定外扩速度 |
+| `wavelength_min_nm` / `wavelength_max_nm` | `410` / `690` | 波高映射到的可见光波长范围（nm，380–780），波高在范围内连续变化 |
+| `cross_islands` | `true` | 波纹是否允许跨越空隙传播到其他浮动块；关闭后只显示在发出该波的浮动块内 |
 
 bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表。默认只显示数值和单位，不显示名称前缀；`prefix` / `suffix` 可按需自定义：
 
@@ -209,7 +228,7 @@ bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表�
 - `network`：`wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
 - `volume`：`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
 - `battery` / `temperature` / `cpu` / `memory`：`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。
-- 每个会变化的信息 widget 可写 `ripple` 子对象：`enabled`、`color_low`、`color_high`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed_scale`、`wavelength_scale`、`decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹使用加色混合，叠加处自然混色。
+- 每个会变化的信息 widget 可写 `ripple` 子对象，单独覆盖波纹参数：`enabled`、`color_low`、`color_high`、`color`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed`、`wavelength`、`frequency`、`decay_ms`、`space_decay`、`duration_ms`、`wavelength_min_nm` / `wavelength_max_nm`（或 `spectrum_min_nm` / `spectrum_max_nm`）、`wavelength_time_growth`、`wavelength_space_growth`、`cross_islands`，以及兼容的 `speed_scale` / `wavelength_scale` / `decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹是俯视二维圆形扩散波面，高度连续映射到光谱颜色，叠加时按颜色混合。
 
 手动触发某个组件的波纹（测试用）：
 

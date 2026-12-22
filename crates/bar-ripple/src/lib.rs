@@ -8,65 +8,93 @@ pub struct RippleSource {
     pub color_low: Rgba,
     pub color_high: Rgba,
     pub amplitude: f32,
-    pub wavelength_scale: f32,
-    pub speed_scale: f32,
-    pub decay_scale: f32,
+    pub speed: f32,
+    pub wavelength: f32,
+    pub frequency: f32,
+    pub wavelength_time_growth: f32,
+    pub wavelength_space_growth: f32,
+    pub decay_ms: f32,
+    pub space_decay: f32,
+    pub duration_ms: f32,
+    pub spectrum_min_nm: f32,
+    pub spectrum_max_nm: f32,
+    pub propagate: bool,
+    pub origin_min_x: f32,
+    pub origin_max_x: f32,
+    height_gain: f32,
     hue_offset: f32,
 }
 
 impl RippleSource {
-    pub fn new(x0: f32, t0_ms: i64, color_low: Rgba, color_high: Rgba, amplitude: f32) -> Self {
+    pub fn new(
+        x0: f32,
+        t0_ms: i64,
+        color_low: Rgba,
+        color_high: Rgba,
+        amplitude: f32,
+        cfg: &BarRippleConfig,
+    ) -> Self {
         Self {
             x0,
             t0_ms,
             color_low,
             color_high,
             amplitude: amplitude.clamp(0.05, 2.0),
-            wavelength_scale: 1.0,
-            speed_scale: 1.0,
-            decay_scale: 1.0,
+            speed: cfg.speed,
+            wavelength: cfg.initial_wavelength,
+            frequency: cfg.frequency,
+            wavelength_time_growth: cfg.wavelength_time_growth,
+            wavelength_space_growth: cfg.wavelength_space_growth,
+            decay_ms: cfg.decay_ms,
+            space_decay: cfg.space_decay,
+            duration_ms: cfg.duration_ms,
+            spectrum_min_nm: cfg.wavelength_min_nm,
+            spectrum_max_nm: cfg.wavelength_max_nm,
+            propagate: cfg.cross_islands,
+            origin_min_x: f32::NEG_INFINITY,
+            origin_max_x: f32::INFINITY,
+            height_gain: (cfg.max_height / 15.0).clamp(0.25, 2.0),
             hue_offset: rgb_to_hue(color_low),
         }
     }
 
-    /// Top-down 2D radial wave sample at global screen coordinates (gx, gy).
+    /// Top-down circular radial wave sample at global screen coordinates (gx, gy).
     /// Returns (envelope_amplitude, signed_surface_height in -1..1).
-    fn sample(&self, gx: f32, gy: f32, cy: f32, now_ms: i64, cfg: &BarRippleConfig) -> (f32, f32) {
+    fn sample(&self, gx: f32, gy: f32, cy: f32, now_ms: i64) -> (f32, f32) {
+        if !self.propagate && (gx < self.origin_min_x || gx > self.origin_max_x) {
+            return (0.0, 0.0);
+        }
         let tau_ms = now_ms - self.t0_ms;
-        if tau_ms <= 0 || tau_ms as f32 > cfg.duration_ms {
+        if tau_ms <= 0 || tau_ms as f32 > self.duration_ms {
             return (0.0, 0.0);
         }
         let tau = tau_ms as f32 / 1000.0;
         let dx = gx - self.x0;
         let dy = gy - cy;
         let r = (dx * dx + dy * dy).sqrt();
-        let front = cfg.speed * self.speed_scale * tau;
+        let front = self.speed * tau;
         if r > front {
             return (0.0, 0.0);
         }
-        let l0 = (cfg.initial_wavelength * self.wavelength_scale).max(0.5);
-        let kt = cfg.wavelength_time_growth;
-        let ks = cfg.wavelength_space_growth;
-        let mut phase = if ks > 1e-6 {
+        let l0 = self.wavelength.max(0.5);
+        let kt = self.wavelength_time_growth;
+        let ks = self.wavelength_space_growth;
+        let radial_phase = if ks > 1e-6 {
             let denom = (1.0 + kt * tau).max(0.001);
             let ratio = (denom + ks * r) / denom;
             (std::f32::consts::TAU / (l0 * ks)) * ratio.ln()
         } else {
             std::f32::consts::TAU * r / (l0 * (1.0 + kt * tau).max(0.001))
         };
-        // Slow cross-flow distortion keeps the caustic bands drifting organically
-        // instead of looking like a static cross-section profile.
-        phase += 0.42 * (0.052 * gx + 0.105 * gy + tau * 1.45).sin()
-            + 0.22 * (0.031 * gx - 0.081 * gy - tau * 1.05).sin();
+        let phase = radial_phase - std::f32::consts::TAU * self.frequency * tau;
         let lambda = l0 * (1.0 + kt * tau + ks * r);
         let edge = ((front - r) / (lambda * 0.55).max(1.0)).clamp(0.0, 1.0);
         let fade_in = (tau_ms as f32 / 35.0).clamp(0.0, 1.0);
-        let end_fade = ((cfg.duration_ms - tau_ms as f32) / 260.0).clamp(0.0, 1.0);
-        let height_gain = (cfg.max_height / 15.0).clamp(0.25, 2.0);
+        let end_fade = ((self.duration_ms - tau_ms as f32) / 260.0).clamp(0.0, 1.0);
         let amp = self.amplitude
-            * height_gain
-            * (-tau / (cfg.decay_ms / 1000.0 * self.decay_scale).max(0.01)).exp()
-            * (-r / cfg.space_decay.max(1.0)).exp()
+            * self.height_gain
+            * (-tau / (self.decay_ms / 1000.0).max(0.01)).exp()
+            * (-r / self.space_decay.max(1.0)).exp()
             * edge
             * fade_in
             * end_fade;
@@ -77,13 +105,16 @@ impl RippleSource {
     }
 
     fn light_color(&self, height: f32) -> (f32, f32, f32) {
-        // Height -> continuous visible-light wavelength (violet -> red),
-        // phase-shifted per widget so overlapping ripples remain distinguishable.
+        // Height -> continuous visible-light wavelength inside the configured
+        // spectral range, phase-shifted per widget so sources stay distinct.
         let t = (0.5 + 0.5 * height + self.hue_offset).rem_euclid(1.0);
-        let (mut r, mut g, mut b) = wavelength_rgb(410.0 + 280.0 * t);
-        // Blend a little of the widget's configured highlight tint so each
-        // component still has its own character.
-        let tint = 0.18;
+        let (lo, hi) = if self.spectrum_max_nm > self.spectrum_min_nm + 1.0 {
+            (self.spectrum_min_nm, self.spectrum_max_nm)
+        } else {
+            (410.0, 690.0)
+        };
+        let (mut r, mut g, mut b) = wavelength_rgb(lo + (hi - lo) * t);
+        let tint = 0.12;
         r = r * (1.0 - tint) + self.color_high.r * tint;
         g = g * (1.0 - tint) + self.color_high.g * tint;
         b = b * (1.0 - tint) + self.color_high.b * tint;
@@ -102,7 +133,7 @@ impl RippleField {
     }
 
     pub fn push(&mut self, source: RippleSource) {
-        if self.sources.len() >= 24 {
+        if self.sources.len() >= 32 {
             self.sources.remove(0);
         }
         self.sources.push(source);
@@ -120,14 +151,12 @@ impl RippleField {
         self.sources.clear();
     }
 
-    pub fn prune(&mut self, now_ms: i64, cfg: &BarRippleConfig) {
+    pub fn prune(&mut self, now_ms: i64) {
         self.sources
-            .retain(|s| now_ms - s.t0_ms <= cfg.duration_ms as i64 + 20);
+            .retain(|s| now_ms - s.t0_ms <= s.duration_ms as i64 + 20);
     }
 
     /// Draw the top-down ripple height field clipped to one rounded island.
-    /// Coordinates are in the island surface's logical space; `global_body_x`
-    /// maps local pixels to global screen x so waves continue across islands.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_island(
         &self,
@@ -181,7 +210,7 @@ impl RippleField {
                 let mut cg = 0.0f32;
                 let mut cb = 0.0f32;
                 for s in &self.sources {
-                    let (amp, h) = s.sample(gx, gy, cy_screen, now_ms, cfg);
+                    let (amp, h) = s.sample(gx, gy, cy_screen, now_ms);
                     if amp <= 0.0 {
                         continue;
                     }
@@ -200,10 +229,9 @@ impl RippleField {
                 let ridge = (abs_acc * inv).clamp(0.0, 1.0);
                 let en = energy.clamp(0.0, 1.25);
                 let color_boost = 0.65 + 0.35 * ridge;
-                let mut sr = (cr * inv) * color_boost;
-                let mut sg = (cg * inv) * color_boost;
-                let mut sb = (cb * inv) * color_boost;
-                // Translucent water body: visible across the envelope, brighter on crests.
+                let sr = (cr * inv) * color_boost;
+                let sg = (cg * inv) * color_boost;
+                let sb = (cb * inv) * color_boost;
                 let base_alpha = src_scale * (0.22 + 0.78 * en.min(1.0)) * (0.55 + 0.45 * ridge);
                 if base_alpha <= 0.001 {
                     continue;
@@ -240,12 +268,9 @@ impl RippleField {
                         let dg = data[idx + 1] as f32 / 255.0;
                         let db = data[idx + 2] as f32 / 255.0;
                         let na = (da + alpha * (1.0 - da * 0.3)).clamp(0.0, 1.0);
-                        sr = sr.min(1.0);
-                        sg = sg.min(1.0);
-                        sb = sb.min(1.0);
-                        let nr = (dr + sr * alpha).min(na);
-                        let ng = (dg + sg * alpha).min(na);
-                        let nb = (db + sb * alpha).min(na);
+                        let nr = (dr + sr.min(1.0) * alpha).min(na);
+                        let ng = (dg + sg.min(1.0) * alpha).min(na);
+                        let nb = (db + sb.min(1.0) * alpha).min(na);
                         data[idx] = (nr * 255.0).round().clamp(0.0, 255.0) as u8;
                         data[idx + 1] = (ng * 255.0).round().clamp(0.0, 255.0) as u8;
                         data[idx + 2] = (nb * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -277,7 +302,6 @@ fn rgb_to_hue(c: Rgba) -> f32 {
     (h / 6.0).rem_euclid(1.0)
 }
 
-/// Smooth visible-spectrum RGB approximation (wavelength in nm).
 fn wavelength_rgb(nm: f32) -> (f32, f32, f32) {
     let nm = nm.clamp(380.0, 750.0);
     let (mut r, mut g, mut b) = (0.0f32, 0.0f32, 0.0f32);
@@ -300,7 +324,6 @@ fn wavelength_rgb(nm: f32) -> (f32, f32, f32) {
         r = 1.0;
         g = 0.0;
     }
-    // Soften extreme edges and mix a touch of white for a translucent-water look.
     let edge = if nm < 420.0 {
         (nm - 380.0) / 40.0
     } else if nm > 700.0 {

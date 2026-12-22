@@ -64,6 +64,32 @@ impl Default for OsdColors {
 }
 
 #[derive(Clone, Debug)]
+pub enum OsdAnchor {
+    Legacy,
+    Absolute { x: BarAnchorX, y: f32 },
+    Bar { dx: f32, dy: f32 },
+}
+
+impl Default for OsdAnchor {
+    fn default() -> Self {
+        Self::Legacy
+    }
+}
+
+fn parse_anchor_x_value(v: &Value, def: BarAnchorX) -> BarAnchorX {
+    match v {
+        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "left" => BarAnchorX::Left,
+            "right" => BarAnchorX::Right,
+            "center" => BarAnchorX::Center,
+            other => other.parse::<f32>().map(BarAnchorX::Px).unwrap_or(def),
+        },
+        Value::Number(n) => n.as_f64().map(|x| BarAnchorX::Px(x as f32)).unwrap_or(def),
+        _ => def,
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct HotEdgeConfig {
     pub enabled: bool,
     pub edge: String,
@@ -98,6 +124,10 @@ pub struct BarRippleConfig {
     pub duration_ms: f32,
     pub opacity: f32,
     pub fps: u32,
+    pub frequency: f32,
+    pub wavelength_min_nm: f32,
+    pub wavelength_max_nm: f32,
+    pub cross_islands: bool,
 }
 
 impl Default for BarRippleConfig {
@@ -105,16 +135,34 @@ impl Default for BarRippleConfig {
         Self {
             enabled: true,
             max_height: 15.0,
-            speed: 185.0,
+            speed: 230.0,
             initial_wavelength: 34.0,
             wavelength_time_growth: 0.70,
             wavelength_space_growth: 0.008,
-            decay_ms: 1050.0,
-            space_decay: 320.0,
-            duration_ms: 3200.0,
+            decay_ms: 1500.0,
+            space_decay: 650.0,
+            duration_ms: 4500.0,
             opacity: 0.55,
             fps: 30,
+            frequency: 6.8,
+            wavelength_min_nm: 410.0,
+            wavelength_max_nm: 690.0,
+            cross_islands: true,
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BarAnchorX {
+    Center,
+    Left,
+    Right,
+    Px(f32),
+}
+
+impl Default for BarAnchorX {
+    fn default() -> Self {
+        Self::Center
     }
 }
 
@@ -122,9 +170,10 @@ impl Default for BarRippleConfig {
 pub struct BarConfig {
     pub enabled: bool,
     pub hide_on_fullscreen: bool,
-    pub margin_top: i32,
-    pub margin_left: i32,
-    pub margin_right: i32,
+    pub anchor_x: BarAnchorX,
+    pub anchor_y: f32,
+    pub left_offset: f32,
+    pub right_offset: f32,
     pub padding_x: f32,
     pub padding_y: f32,
     pub gap: f32,
@@ -150,14 +199,15 @@ impl Default for BarConfig {
         Self {
             enabled: false,
             hide_on_fullscreen: false,
-            margin_top: 0,
-            margin_left: 0,
-            margin_right: 0,
+            anchor_x: BarAnchorX::Center,
+            anchor_y: 12.0,
+            left_offset: 0.0,
+            right_offset: 0.0,
             padding_x: 8.0,
             padding_y: 4.0,
             gap: 10.0,
             radius: 14.0,
-            border_width: 1.0,
+            border_width: 0.0,
             opacity: 1.0,
             shadow: true,
             shadow_pad: 6.0,
@@ -209,6 +259,7 @@ pub struct OsdConfig {
     pub widgets: serde_json::Map<String, Value>,
     pub hot_edge: HotEdgeConfig,
     pub bar: BarConfig,
+    pub osd_anchor: OsdAnchor,
 }
 
 pub const DEFAULT_LAYOUT: &[&str] = &["system", "separator", "workspaces", "separator", "media"];
@@ -243,6 +294,7 @@ impl Default for OsdConfig {
             widgets: serde_json::Map::new(),
             hot_edge: HotEdgeConfig::default(),
             bar: BarConfig::default(),
+            osd_anchor: OsdAnchor::Legacy,
         }
     }
 }
@@ -443,6 +495,22 @@ pub fn parse_config(text: &str) -> OsdConfig {
     if let Some(obj) = root.get("widgets").and_then(|v| v.as_object()) {
         c.widgets = obj.clone();
     }
+    if let Some(oa) = root.get("osd_anchor").filter(|v| v.is_object()) {
+        let mode = val_str(Some(oa), "mode", "absolute").to_ascii_lowercase();
+        if mode == "bar" || mode == "relative" || mode == "relative_to_bar" {
+            c.osd_anchor = OsdAnchor::Bar {
+                dx: val_f32(Some(oa), "dx", 0.0),
+                dy: val_f32(Some(oa), "dy", 48.0),
+            };
+        } else {
+            let x = oa
+                .get("x")
+                .map(|v| parse_anchor_x_value(v, BarAnchorX::Center))
+                .unwrap_or(BarAnchorX::Center);
+            let y = val_f32(Some(oa), "y", c.margin_top as f32);
+            c.osd_anchor = OsdAnchor::Absolute { x, y };
+        }
+    }
     if let Some(he) = root.get("hot_edge").filter(|v| v.is_object()) {
         let he = Some(he);
         c.hot_edge.enabled = val_bool(he, "enabled", c.hot_edge.enabled);
@@ -460,9 +528,23 @@ pub fn parse_config(text: &str) -> OsdConfig {
         let b = Some(bar);
         c.bar.enabled = val_bool(b, "enabled", c.bar.enabled);
         c.bar.hide_on_fullscreen = val_bool(b, "hide_on_fullscreen", c.bar.hide_on_fullscreen);
-        c.bar.margin_top = val_i64(b, "margin_top", c.bar.margin_top as i64) as i32;
-        c.bar.margin_left = val_i64(b, "margin_left", c.bar.margin_left as i64) as i32;
-        c.bar.margin_right = val_i64(b, "margin_right", c.bar.margin_right as i64) as i32;
+        if let Some(v) = bar.get("anchor_x") {
+            c.bar.anchor_x = parse_anchor_x_value(v, c.bar.anchor_x.clone());
+        }
+        c.bar.anchor_y = val_f32(b, "anchor_y", c.bar.anchor_y);
+        c.bar.left_offset = val_f32(b, "left_offset", c.bar.left_offset);
+        c.bar.right_offset = val_f32(b, "right_offset", c.bar.right_offset);
+        // legacy aliases
+        if bar.get("left_offset").is_none() {
+            if let Some(v) = bar.get("margin_left").and_then(|v| v.as_f64()) {
+                c.bar.left_offset = v as f32;
+            }
+        }
+        if bar.get("right_offset").is_none() {
+            if let Some(v) = bar.get("margin_right").and_then(|v| v.as_f64()) {
+                c.bar.right_offset = v as f32;
+            }
+        }
         c.bar.padding_x = val_f32(b, "padding_x", c.bar.padding_x);
         c.bar.padding_y = val_f32(b, "padding_y", c.bar.padding_y);
         c.bar.gap = val_f32(b, "gap", c.bar.gap);
@@ -511,6 +593,20 @@ pub fn parse_config(text: &str) -> OsdConfig {
             c.bar.ripple.duration_ms = val_f32(r, "duration_ms", c.bar.ripple.duration_ms);
             c.bar.ripple.opacity = val_f32(r, "opacity", c.bar.ripple.opacity);
             c.bar.ripple.fps = val_i64(r, "fps", c.bar.ripple.fps as i64) as u32;
+            c.bar.ripple.frequency = val_f32(r, "frequency", c.bar.ripple.frequency);
+            let wmin = val_f32(
+                r,
+                "wavelength_min_nm",
+                val_f32(r, "spectrum_min_nm", c.bar.ripple.wavelength_min_nm),
+            );
+            let wmax = val_f32(
+                r,
+                "wavelength_max_nm",
+                val_f32(r, "spectrum_max_nm", c.bar.ripple.wavelength_max_nm),
+            );
+            c.bar.ripple.wavelength_min_nm = wmin;
+            c.bar.ripple.wavelength_max_nm = wmax;
+            c.bar.ripple.cross_islands = val_bool(r, "cross_islands", c.bar.ripple.cross_islands);
         }
     }
 
@@ -536,9 +632,25 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.minimized_opacity = c.minimized_opacity.clamp(0.0, 1.0);
     c.meta_hide_delay_ms = c.meta_hide_delay_ms.clamp(0, 2000);
     // bar clamps
-    c.bar.margin_top = c.bar.margin_top.clamp(-512, 512);
-    c.bar.margin_left = c.bar.margin_left.clamp(-512, 512);
-    c.bar.margin_right = c.bar.margin_right.clamp(-512, 512);
+    c.bar.anchor_y = c.bar.anchor_y.clamp(-1024.0, 4096.0);
+    match &mut c.osd_anchor {
+        OsdAnchor::Absolute { x, y } => {
+            *y = y.clamp(-1024.0, 8192.0);
+            if let BarAnchorX::Px(v) = x {
+                *v = v.clamp(-4096.0, 8192.0);
+            }
+        }
+        OsdAnchor::Bar { dx, dy } => {
+            *dx = dx.clamp(-8192.0, 8192.0);
+            *dy = dy.clamp(-8192.0, 8192.0);
+        }
+        OsdAnchor::Legacy => {}
+    }
+    c.bar.left_offset = c.bar.left_offset.clamp(-1024.0, 4096.0);
+    c.bar.right_offset = c.bar.right_offset.clamp(-1024.0, 4096.0);
+    if let BarAnchorX::Px(x) = c.bar.anchor_x {
+        c.bar.anchor_x = BarAnchorX::Px(x.clamp(-4096.0, 8192.0));
+    }
     c.bar.padding_x = c.bar.padding_x.clamp(0.0, 64.0);
     c.bar.padding_y = c.bar.padding_y.clamp(0.0, 64.0);
     c.bar.gap = c.bar.gap.clamp(0.0, 128.0);
@@ -560,6 +672,13 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.ripple.duration_ms = c.bar.ripple.duration_ms.clamp(100.0, 60000.0);
     c.bar.ripple.opacity = c.bar.ripple.opacity.clamp(0.0, 1.0);
     c.bar.ripple.fps = c.bar.ripple.fps.clamp(5, 60);
+    c.bar.ripple.frequency = c.bar.ripple.frequency.clamp(0.05, 60.0);
+    c.bar.ripple.wavelength_min_nm = c.bar.ripple.wavelength_min_nm.clamp(380.0, 750.0);
+    c.bar.ripple.wavelength_max_nm = c.bar.ripple.wavelength_max_nm.clamp(380.0, 780.0);
+    if c.bar.ripple.wavelength_max_nm < c.bar.ripple.wavelength_min_nm + 20.0 {
+        c.bar.ripple.wavelength_max_nm = (c.bar.ripple.wavelength_min_nm + 20.0).min(780.0);
+        c.bar.ripple.wavelength_min_nm = (c.bar.ripple.wavelength_max_nm - 20.0).max(380.0);
+    }
     if c.position.is_empty() {
         c.position = "top-center".into();
     }
