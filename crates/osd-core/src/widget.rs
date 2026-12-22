@@ -80,11 +80,15 @@ impl WidgetRegistry {
     }
 
     pub fn build(&self, cfg: &OsdConfig) -> Vec<Box<dyn Widget>> {
+        self.build_names(&cfg.layout, cfg)
+    }
+
+    pub fn build_names(&self, names: &[String], cfg: &OsdConfig) -> Vec<Box<dyn Widget>> {
         let mut out: Vec<Box<dyn Widget>> = Vec::new();
-        for entry in &cfg.layout {
+        for entry in names {
             let base = entry.split(':').next().unwrap_or(entry);
             let Some(factory) = self.factories.get(base) else {
-                eprintln!("cosmic-meta-osd: unknown widget in layout: {entry}");
+                eprintln!("cosmic-meta-osd: unknown widget in bar/layout: {entry}");
                 continue;
             };
             let mut widget = factory();

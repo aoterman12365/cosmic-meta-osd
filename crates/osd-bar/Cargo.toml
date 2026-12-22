@@ -1,0 +1,13 @@
+[package]
+name = "osd-bar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Floating top bar layout, rendering and ripple trigger model for cosmic-meta-osd"
+
+[dependencies]
+serde_json.workspace = true
+osd-core.workspace = true
+bar-ripple.workspace = true

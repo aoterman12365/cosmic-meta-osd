@@ -1,0 +1,12 @@
+[package]
+name = "widget-metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Battery, temperature, CPU and memory bar widgets for cosmic-meta-osd"
+
+[dependencies]
+serde_json.workspace = true
+osd-core.workspace = true

@@ -6,6 +6,12 @@ members = [
   "crates/widget-separator",
   "crates/widget-media",
   "crates/widget-system",
+  "crates/widget-clock",
+  "crates/widget-network",
+  "crates/widget-volume",
+  "crates/widget-metrics",
+  "crates/bar-ripple",
+  "crates/osd-bar",
   "crates/workspace-empty",
   "crates/cosmic-meta-osd",
 ]
@@ -25,6 +31,7 @@ tiny-skia = "0.12"
 cosmic-text = "0.19"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { version = "5.11", default-features = false, features = ["async-io", "blocking-api"] }
 osd-core = { path = "crates/osd-core" }
@@ -32,6 +39,12 @@ widget-workspaces = { path = "crates/widget-workspaces" }
 widget-separator = { path = "crates/widget-separator" }
 widget-media = { path = "crates/widget-media" }
 widget-system = { path = "crates/widget-system" }
+widget-clock = { path = "crates/widget-clock" }
+widget-network = { path = "crates/widget-network" }
+widget-volume = { path = "crates/widget-volume" }
+widget-metrics = { path = "crates/widget-metrics" }
+bar-ripple = { path = "crates/bar-ripple" }
+osd-bar = { path = "crates/osd-bar" }
 workspace-empty = { path = "crates/workspace-empty" }
 
 [profile.release]

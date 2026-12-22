@@ -26,18 +26,24 @@ cosmic-meta-osd-daemon（后端）
   ├── 内置 Rust providers（COSMIC / niri / sway / scroll / Hyprland / mango）
   ├── evdev Meta 监听、desktop/icon 解析与 PNG 图标缓存
   └── 原子写入：
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区（含暂存区）+ meta_held
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # 工作区（含暂存区）+ meta_held + fullscreen
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # 电池 / 温度 / CPU / 内存
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # 电池 / 温度 / CPU / 内存 / 网络 / 音量
 
 cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
-  ├── crates/widget-system        左侧圆角正方形系统指标 widget（进度条 + 居中数值）
+  ├── crates/widget-system        OSD 左侧圆角正方形系统指标 widget（进度条 + 居中数值）
   ├── crates/workspace-empty      空工作区可点击占位窗口组件（适配 sway/Hyprland 等非动态工作区 WM）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
+  ├── crates/widget-clock         顶栏时钟 widget
+  ├── crates/widget-network       顶栏网络状态/流量 widget
+  ├── crates/widget-volume        顶栏音量 widget
+  ├── crates/widget-metrics       顶栏 battery/temperature/cpu/memory widget
+  ├── crates/bar-ripple           半透明渐变波纹场：时空衰减、波长拉长、叠加混色
+  ├── crates/osd-bar              三段浮动顶栏布局、渲染、波纹触发
   └── crates/cosmic-meta-osd      可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
@@ -45,6 +51,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
 - 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
+- 顶栏和 OSD 共用同一个进程、Wayland 连接、字体/文本缓存和状态监听；未启用的 bar widget 不会实例化，关闭 bar 时不创建任何 bar surface。
 
 ## ✨ 功能亮点
 
@@ -60,7 +67,9 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；内置 `system`、`separator`、`workspaces`、`media`
+- 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；默认紧贴上边缘（`margin_top=0`），不占窗口空间；左/中/右位置、显示项、背景透明度、阴影均可配置
+- 🌊 **波纹提示**：温度/CPU/内存/电池/网络/音量变化时从对应 widget 发出半透明渐变波纹，随时间与空间衰减、波长逐渐拉长、振幅逐渐降低；不同组件颜色叠加；只在浮动块内显示
+- 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`，bar 内置 `clock`、`network`、`volume`、`battery`、`temperature`、`cpu`、`memory`
 - ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json`
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
@@ -143,6 +152,64 @@ cargo run -- --preview /tmp/osd.png
 | `hide_delay_ms` | `600` | 鼠标离开 OSD 后的隐藏延迟（毫秒） |
 
 热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。点击通过 `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` 发给后端，由后端 provider 转换为对应合成器的工作区切换命令。
+
+### `bar`
+
+浮动顶栏与 OSD 共用配置文件和进程。`bar` 启用后创建左/中/右三个独立浮动块，以及一个固定在屏幕水平中心的透明点击热区（点击热区可呼出 OSD，指针离开后延迟隐藏；左右浮动块完全不拦截输入）。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | 是否启用顶栏（示例配置启用） |
+| `hide_on_fullscreen` | `false` | 全屏时是否隐藏；默认保持显示，需要时用户可自行打开 |
+| `margin_top` | `0` | 顶栏主体距离上边缘的逻辑像素，`0` 为紧贴上边缘 |
+| `margin_left` / `margin_right` | `10` / `10` | 左右浮动块距屏幕边缘的逻辑像素 |
+| `padding_x` / `padding_y` | `8` / `4` | 浮动块内部 padding |
+| `gap` | `10` | 同一浮动块内 widget 间距 |
+| `radius` | `14` | 浮动块圆角 |
+| `border_width` | `1` | 边框宽度 |
+| `opacity` | `1.0` | 整体透明度倍率 |
+| `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | 浮动块背景/边框颜色 |
+| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `6` / `0.28` | 软阴影开关、额外透明边距与透明度 |
+| `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
+| `font_size` | `12` | bar widget 默认字体大小 |
+| `left` / `center` / `right` | `["network","volume"]` / `["clock"]` / `["battery","temperature","cpu","memory"]` | 三组 widget 列表；可任意移动或留空，中心点击热区始终存在 |
+| `ripple.*` | 见下 | 波纹全局参数 |
+
+`bar.ripple`：
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `true` | 是否启用波纹 |
+| `max_height` | `15` | 波纹最高高度（逻辑像素） |
+| `speed` | `185` | 波前扩散速度（逻辑像素/秒） |
+| `initial_wavelength` | `34` | 初始波长 |
+| `wavelength_time_growth` | `0.70` | 波长随时间拉长系数（每秒） |
+| `wavelength_space_growth` | `0.008` | 波长随距离拉长系数（每逻辑像素） |
+| `decay_ms` | `1050` | 时间振幅衰减时间常数（毫秒） |
+| `space_decay` | `320` | 空间振幅衰减距离（逻辑像素） |
+| `duration_ms` | `3200` | 单次波纹最长存活时间 |
+| `opacity` | `0.55` | 波纹面整体透明度 |
+| `fps` | `30` | 仅有活动波纹时的动画帧率；无波纹时彻底停止动画定时器 |
+
+bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表。默认只显示数值和单位，不显示名称前缀；`prefix` / `suffix` 可按需自定义：
+
+```json
+"widgets": {
+  "clock": { "format": "%H:%M" },
+  "network": { "wifi_label": "WLAN", "ethernet_label": "ETH", "offline_label": "OFF", "show_rate": false },
+  "volume": { "prefix": "", "suffix": "%" },
+  "battery": { "prefix": "", "suffix": "%" },
+  "temperature": { "prefix": "", "suffix": "°C" },
+  "cpu": { "prefix": "", "suffix": "%" },
+  "memory": { "prefix": "", "suffix": "%" }
+}
+```
+
+- `clock`：`format` 支持 `strftime` 风格（`%H:%M`、`%S` 等）；`%S` 时按秒刷新，否则按分钟刷新。
+- `network`：`wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
+- `volume`：`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
+- `battery` / `temperature` / `cpu` / `memory`：`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。
+- 每个会变化的信息 widget 可写 `ripple` 子对象：`enabled`、`color_low`、`color_high`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed_scale`、`wavelength_scale`、`decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹使用加色混合，叠加处自然混色。
 
 ### `widgets.system`
 
@@ -248,11 +315,11 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 
 前端读取后端写入的：
 
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`：`meta_held`、`fullscreen`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` 系统指标及 `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（当前使用 `focus_window`、`refresh`；后端同时支持 `activate_workspace`）
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`）
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

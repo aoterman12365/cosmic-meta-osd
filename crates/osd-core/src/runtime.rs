@@ -44,6 +44,7 @@ pub struct WorkspaceInfo {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RuntimeState {
     pub meta_held: bool,
+    pub fullscreen: bool,
     pub updated_ms: i64,
     pub workspaces: Vec<WorkspaceInfo>,
     pub system: SystemInfo,
@@ -53,6 +54,8 @@ pub struct RuntimeState {
 struct StateFile {
     #[serde(default)]
     meta_held: bool,
+    #[serde(default)]
+    fullscreen: bool,
     #[serde(default)]
     updated_ms: i64,
     #[serde(default)]
@@ -73,6 +76,7 @@ pub fn parse_state(text: &str) -> Option<RuntimeState> {
     }
     Some(RuntimeState {
         meta_held: f.meta_held,
+        fullscreen: f.fullscreen,
         updated_ms: f.updated_ms,
         workspaces,
         system: SystemInfo::default(),
@@ -104,6 +108,15 @@ pub struct SystemInfo {
     pub cpu_percent: f32,
     pub memory_available: bool,
     pub memory_percent: f32,
+    pub network_available: bool,
+    pub network_connected: bool,
+    pub network_kind: String,
+    pub network_interface: String,
+    pub network_rx_bps: f64,
+    pub network_tx_bps: f64,
+    pub volume_available: bool,
+    pub volume_percent: f32,
+    pub volume_muted: bool,
 }
 
 impl SystemInfo {
@@ -143,6 +156,8 @@ pub fn parse_system(text: &str) -> Option<SystemInfo> {
     let temperature = root.get("temperature");
     let cpu = root.get("cpu");
     let memory = root.get("memory");
+    let network = root.get("network");
+    let volume = root.get("volume");
     let updated_ms = root
         .get("updated_ms")
         .and_then(|v| v.as_i64())
@@ -164,6 +179,23 @@ pub fn parse_system(text: &str) -> Option<SystemInfo> {
         cpu_percent: j_f32(cpu, "percent", 0.0).clamp(0.0, 100.0),
         memory_available: j_bool(memory, "available", false),
         memory_percent: j_f32(memory, "percent", 0.0).clamp(0.0, 100.0),
+        network_available: j_bool(network, "available", false),
+        network_connected: j_bool(network, "connected", false),
+        network_kind: network
+            .and_then(|v| v.get("kind"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        network_interface: network
+            .and_then(|v| v.get("interface"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        network_rx_bps: j_f32(network, "rx_bps", 0.0) as f64,
+        network_tx_bps: j_f32(network, "tx_bps", 0.0) as f64,
+        volume_available: j_bool(volume, "available", false),
+        volume_percent: j_f32(volume, "percent", 0.0).clamp(0.0, 150.0),
+        volume_muted: j_bool(volume, "muted", false),
     })
 }
 

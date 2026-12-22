@@ -164,6 +164,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "bar-ripple"
+version = "0.4.0"
+dependencies = [
+ "osd-core",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -254,15 +261,21 @@ version = "0.4.0"
 dependencies = [
  "image",
  "libc",
+ "osd-bar",
  "osd-core",
  "serde",
  "serde_json",
  "tiny-skia",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
+ "widget-clock",
  "widget-media",
+ "widget-metrics",
+ "widget-network",
  "widget-separator",
  "widget-system",
+ "widget-volume",
  "widget-workspaces",
 ]
 
@@ -687,6 +700,15 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "osd-bar"
+version = "0.4.0"
+dependencies = [
+ "bar-ripple",
+ "osd-core",
+ "serde_json",
 ]
 
 [[package]]
@@ -1354,6 +1376,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "widget-clock"
+version = "0.4.0"
+dependencies = [
+ "libc",
+ "osd-core",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
 name = "widget-media"
 version = "0.4.0"
 dependencies = [
@@ -1364,6 +1396,22 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "zbus",
+]
+
+[[package]]
+name = "widget-metrics"
+version = "0.4.0"
+dependencies = [
+ "osd-core",
+ "serde_json",
+]
+
+[[package]]
+name = "widget-network"
+version = "0.4.0"
+dependencies = [
+ "osd-core",
+ "serde_json",
 ]
 
 [[package]]
@@ -1382,6 +1430,14 @@ dependencies = [
  "osd-core",
  "serde_json",
  "tiny-skia",
+]
+
+[[package]]
+name = "widget-volume"
+version = "0.4.0"
+dependencies = [
+ "osd-core",
+ "serde_json",
 ]
 
 [[package]]

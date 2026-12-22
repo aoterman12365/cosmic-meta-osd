@@ -4,6 +4,7 @@ use osd_core::{
     monotonic_ms, read_file_limited, DrawEnv, IconStore, MeasureEnv, OsdConfig, RuntimePaths,
     RuntimeState, TextEngine, Widget, WidgetAction, WidgetRegistry, STATE_STALE_MS,
 };
+use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::fs;
 use std::io::Write;
@@ -15,10 +16,13 @@ use std::time::Duration;
 use tiny_skia::{IntSize, Pixmap};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-    wl_surface,
+    wl_buffer, wl_compositor, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm,
+    wl_shm_pool, wl_surface,
 };
 use wayland_client::{delegate_noop, Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_protocols::xdg::xdg_output::zv1::client::{
+    zxdg_output_manager_v1, zxdg_output_v1,
+};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 const OSD_NAMESPACE: &str = "cosmic-meta-osd";
@@ -140,12 +144,48 @@ fn run_preview(paths: &RuntimePaths, out: &str, verbose: bool) -> Result<(), Str
     Ok(())
 }
 
+fn compute_interests(cfg: &OsdConfig) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for entry in &cfg.layout {
+        if entry.split(':').next().unwrap_or(entry) == "system" {
+            for m in ["battery", "temperature", "cpu", "memory"] {
+                set.insert(m.to_string());
+            }
+        }
+    }
+    if cfg.bar.enabled {
+        for entry in cfg
+            .bar
+            .left
+            .iter()
+            .chain(cfg.bar.center.iter())
+            .chain(cfg.bar.right.iter())
+        {
+            let base = entry.split(':').next().unwrap_or(entry);
+            if matches!(
+                base,
+                "battery" | "temperature" | "cpu" | "memory" | "network" | "volume"
+            ) {
+                set.insert(base.to_string());
+            }
+        }
+    }
+    set.into_iter().collect()
+}
+
 fn build_registry() -> WidgetRegistry {
     let mut reg = WidgetRegistry::new();
     reg.register("workspaces", || Box::new(widget_workspaces::WorkspacesWidget::new()));
     reg.register("separator", || Box::new(widget_separator::SeparatorWidget::new()));
     reg.register("media", || Box::new(widget_media::MediaWidget::new()));
     reg.register("system", || Box::new(widget_system::SystemWidget::new()));
+    reg.register("clock", || Box::new(widget_clock::ClockWidget::new()));
+    reg.register("network", || Box::new(widget_network::NetworkWidget::new()));
+    reg.register("volume", || Box::new(widget_volume::VolumeWidget::new()));
+    reg.register("battery", widget_metrics::battery);
+    reg.register("temperature", widget_metrics::temperature);
+    reg.register("cpu", widget_metrics::cpu);
+    reg.register("memory", widget_metrics::memory);
     reg
 }
 
@@ -349,6 +389,28 @@ enum PointerTarget {
     None,
     Osd,
     Hot,
+    BarHot,
+    BarOther,
+}
+
+#[derive(Default)]
+struct BarIslandSurface {
+    surface: Option<wl_surface::WlSurface>,
+    layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+    configured: bool,
+    closed: bool,
+    req_w: u32,
+    req_h: u32,
+}
+
+struct BarHotspot {
+    surface: wl_surface::WlSurface,
+    layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    configured: bool,
+    closed: bool,
+    req_d: u32,
+    margin_top: i32,
+    buffer: Option<ShmBuffer>,
 }
 
 struct App {
@@ -394,12 +456,31 @@ struct App {
     pointer_pos: (f32, f32),
     pointer: Option<wl_pointer::WlPointer>,
     _seat: Option<wl_seat::WlSeat>,
+    _output: Option<wl_output::WlOutput>,
+    _xdg_output_manager: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
+    _xdg_output: Option<zxdg_output_v1::ZxdgOutputV1>,
+    output_logical: bool,
     hot_surface: Option<wl_surface::WlSurface>,
     hot_layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
     hot_buffer: Option<ShmBuffer>,
     hot_configured: bool,
     hot_closed: bool,
     hot_signature: String,
+    // floating bar
+    bar_model: Option<osd_bar::BarModel>,
+    bar_islands: [BarIslandSurface; osd_bar::SIDES],
+    bar_hotspot: Option<BarHotspot>,
+    bar_visible: bool,
+    bar_dirty: bool,
+    bar_ripple_active: bool,
+    bar_next_frame_at: i64,
+    bar_next_tick_at: i64,
+    fullscreen_check_at: i64,
+    output_w: f32,
+    output_mode_w: f32,
+    output_scale: f32,
+    pointer_on_bar_hot: bool,
+    last_interests: Option<Vec<String>>,
     // inotify
     inotify_fd: RawFd,
     watch_wd: i32,
@@ -424,6 +505,8 @@ impl App {
         if self.pointer_target == PointerTarget::Osd {
             self.pointer_target = if self.pointer_on_hot {
                 PointerTarget::Hot
+            } else if self.pointer_on_bar_hot {
+                PointerTarget::BarHot
             } else {
                 PointerTarget::None
             };
@@ -657,11 +740,13 @@ impl App {
         new_state.system = self.state.system.clone();
         let changed = !self.state_loaded
             || self.state.meta_held != new_state.meta_held
+            || self.state.fullscreen != new_state.fullscreen
             || self.state.workspaces != new_state.workspaces;
         self.state = new_state;
         self.state_loaded = true;
         if changed {
             self.base_dirty = true;
+            self.bar_dirty = true;
         }
         changed
     }
@@ -671,6 +756,7 @@ impl App {
             if self.state.system.parsed {
                 self.state.system = osd_core::SystemInfo::default();
                 self.base_dirty = true;
+                self.bar_dirty = true;
                 return true;
             }
             return false;
@@ -681,6 +767,7 @@ impl App {
         if self.state.system != info {
             self.state.system = info;
             self.base_dirty = true;
+            self.bar_dirty = true;
             return true;
         }
         false
@@ -717,9 +804,15 @@ impl App {
         } else {
             self.registry.reconfigure(&mut self.widgets, &self.cfg);
         }
+        self.bar_model = Some(osd_bar::BarModel::build(&self.registry, &self.cfg));
+        self.destroy_bar_surfaces();
+        self.bar_dirty = true;
+        self.bar_ripple_active = false;
+        self.bar_next_tick_at = 0;
+        self.sync_interests();
         self.log(&format!(
-            "config reloaded: layout={:?} scale={:.2}",
-            self.cfg.layout, self.cfg.ui_scale
+            "config reloaded: layout={:?} scale={:.2} bar={}",
+            self.cfg.layout, self.cfg.ui_scale, self.cfg.bar.enabled
         ));
         self.redraw_pending = true;
         self.base_dirty = true;
@@ -805,6 +898,8 @@ impl App {
         if self.pointer_target == PointerTarget::Osd {
             self.pointer_target = if self.pointer_on_hot {
                 PointerTarget::Hot
+            } else if self.pointer_on_bar_hot {
+                PointerTarget::BarHot
             } else {
                 PointerTarget::None
             };
@@ -838,6 +933,388 @@ impl App {
             let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
             self.hide_at = Some(monotonic_ms() + delay);
         }
+    }
+
+    fn on_bar_hot_enter(&mut self) {
+        self.pointer_target = PointerTarget::BarHot;
+        self.pointer_on_bar_hot = true;
+        self.hide_at = None;
+        self.log("pointer enter bar hotspot");
+    }
+
+    fn on_bar_hot_leave(&mut self) {
+        self.pointer_on_bar_hot = false;
+        if self.pointer_target == PointerTarget::BarHot {
+            self.pointer_target = if self.pointer_inside_osd {
+                PointerTarget::Osd
+            } else if self.pointer_on_hot {
+                PointerTarget::Hot
+            } else {
+                PointerTarget::None
+            };
+        }
+        if !self.meta_visible
+            && self.hot_shown
+            && !self.pointer_inside_osd
+            && !self.pointer_on_hot
+            && self.hide_at.is_none()
+        {
+            let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
+            self.hide_at = Some(monotonic_ms() + delay);
+        }
+    }
+
+    fn on_bar_hot_click(&mut self) {
+        self.hot_shown = true;
+        self.hide_at = None;
+        self.send_control(serde_json::json!({ "action": "refresh" }));
+        self.redraw_pending = true;
+        self.log("click: bar hotspot show OSD");
+    }
+
+    fn destroy_bar_island(&mut self, side: usize) {
+        if let Some(ls) = self.bar_islands[side].layer_surface.take() {
+            ls.destroy();
+        }
+        if let Some(s) = self.bar_islands[side].surface.take() {
+            s.destroy();
+        }
+        self.bar_islands[side].configured = false;
+        self.bar_islands[side].closed = false;
+        self.bar_islands[side].req_w = 0;
+        self.bar_islands[side].req_h = 0;
+    }
+
+    fn destroy_bar_hotspot(&mut self) {
+        if let Some(hs) = self.bar_hotspot.take() {
+            hs.layer_surface.destroy();
+            hs.surface.destroy();
+            if let Some(buf) = hs.buffer {
+                buf.buffer.destroy();
+                unsafe {
+                    libc::munmap(buf.ptr as *mut libc::c_void, buf.len);
+                }
+            }
+        }
+        self.pointer_on_bar_hot = false;
+        if self.pointer_target == PointerTarget::BarHot {
+            self.pointer_target = PointerTarget::None;
+        }
+    }
+
+    fn destroy_bar_surfaces(&mut self) {
+        for side in 0..osd_bar::SIDES {
+            self.destroy_bar_island(side);
+        }
+        self.destroy_bar_hotspot();
+        if self.pointer_target == PointerTarget::BarOther {
+            self.pointer_target = PointerTarget::None;
+        }
+        self.bar_visible = false;
+    }
+
+    fn create_bar_island_surface(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        side: usize,
+        w: u32,
+        h: u32,
+    ) {
+        self.destroy_bar_island(side);
+        let surface = self.compositor.create_surface(qh, ());
+        surface.set_buffer_scale(RENDER_SCALE as i32);
+        let ls = self.layer_shell.get_layer_surface(
+            &surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Overlay,
+            "cosmic-meta-osd-bar".into(),
+            qh,
+            (),
+        );
+        let mut anchor = zwlr_layer_surface_v1::Anchor::Top;
+        match side {
+            osd_bar::SIDE_LEFT => anchor |= zwlr_layer_surface_v1::Anchor::Left,
+            osd_bar::SIDE_RIGHT => anchor |= zwlr_layer_surface_v1::Anchor::Right,
+            _ => {}
+        }
+        ls.set_anchor(anchor);
+        ls.set_margin(0, 0, 0, 0);
+        ls.set_exclusive_zone(0);
+        ls.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::None);
+        ls.set_size(w, h);
+        let region = self.compositor.create_region(qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
+        surface.commit();
+        self.bar_islands[side].surface = Some(surface);
+        self.bar_islands[side].layer_surface = Some(ls);
+        self.bar_islands[side].configured = false;
+        self.bar_islands[side].closed = false;
+        self.bar_islands[side].req_w = w;
+        self.bar_islands[side].req_h = h;
+        let _ = self.conn.flush();
+    }
+
+    fn create_bar_hotspot(&mut self, qh: &QueueHandle<Self>, d: u32, margin_top: i32) {
+        self.destroy_bar_hotspot();
+        let surface = self.compositor.create_surface(qh, ());
+        surface.set_buffer_scale(RENDER_SCALE as i32);
+        let ls = self.layer_shell.get_layer_surface(
+            &surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Overlay,
+            "cosmic-meta-osd-bar-hotspot".into(),
+            qh,
+            (),
+        );
+        ls.set_anchor(zwlr_layer_surface_v1::Anchor::Top);
+        ls.set_margin(margin_top, 0, 0, 0);
+        ls.set_exclusive_zone(0);
+        ls.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::None);
+        ls.set_size(d, d);
+        let region = self.compositor.create_region(qh, ());
+        region.add(0, 0, d as i32, d as i32);
+        surface.set_input_region(Some(&region));
+        region.destroy();
+
+        let mut pixels = Vec::new();
+        if let Some(mut canvas) = Canvas::new(d as f32, d as f32) {
+            canvas.clear();
+            let alpha = self.cfg.bar.dot_opacity;
+            if alpha > 0.0 {
+                canvas.fill_circle(
+                    d as f32 / 2.0,
+                    d as f32 / 2.0,
+                    1.6,
+                    osd_core::Rgba::new(1.0, 1.0, 1.0, alpha),
+                );
+            }
+            canvas.to_argb8888(&mut pixels);
+        }
+        let pw = (d * RENDER_SCALE).max(1);
+        let ph = (d * RENDER_SCALE).max(1);
+        let buffer = if pixels.len() == (pw * ph * 4) as usize {
+            self.make_shm_buffer(qh, pw, ph, &pixels)
+        } else {
+            None
+        };
+        surface.commit();
+        self.bar_hotspot = Some(BarHotspot {
+            surface,
+            layer_surface: ls,
+            configured: false,
+            closed: false,
+            req_d: d,
+            margin_top,
+            buffer,
+        });
+        let _ = self.conn.flush();
+    }
+
+    fn sync_bar_surfaces(&mut self, qh: &QueueHandle<Self>, now_ms: i64) {
+        let should_show = self.cfg.bar.enabled
+            && !(self.cfg.bar.hide_on_fullscreen && self.state.fullscreen);
+        if !should_show {
+            if self.bar_visible
+                || self.bar_hotspot.is_some()
+                || self.bar_islands.iter().any(|i| i.surface.is_some())
+            {
+                self.destroy_bar_surfaces();
+            }
+            return;
+        }
+        let Some(mut model) = self.bar_model.take() else {
+            return;
+        };
+        model.prepare_layout(
+            &self.cfg,
+            &self.state,
+            &mut self.text,
+            now_ms,
+            self.output_w,
+        );
+        model.detect_triggers(&self.cfg, &self.state, now_ms);
+        let ripple_count = model.ripple_count();
+        let body_h = model.body_height();
+        let layouts: Vec<Option<osd_bar::SideLayout>> =
+            (0..osd_bar::SIDES).map(|i| model.layout(i).cloned()).collect();
+        self.bar_model = Some(model);
+        if body_h <= 0.0 {
+            self.destroy_bar_surfaces();
+            return;
+        }
+        self.bar_visible = true;
+        let _ = ripple_count;
+        let spad = self.cfg.px(self.cfg.bar.shadow_pad);
+        let margin_top = self.cfg.bar.margin_top as f32;
+        let margin_left = self.cfg.bar.margin_left as f32;
+        let margin_right = self.cfg.bar.margin_right as f32;
+        for side in 0..osd_bar::SIDES {
+            match &layouts[side] {
+                Some(layout) => {
+                    let sw = match side {
+                        osd_bar::SIDE_LEFT => margin_left + layout.body_w + spad,
+                        osd_bar::SIDE_RIGHT => spad + layout.body_w + margin_right,
+                        _ => layout.body_w + 2.0 * spad,
+                    };
+                    let sh = margin_top + layout.body_h + spad;
+                    let sw = sw.ceil().max(8.0) as u32;
+                    let sh = sh.ceil().max(8.0) as u32;
+                    let cur = &self.bar_islands[side];
+                    let need = cur.surface.is_none()
+                        || cur.closed
+                        || cur.req_w != sw
+                        || cur.req_h != sh;
+                    if need {
+                        self.create_bar_island_surface(qh, side, sw, sh);
+                    }
+                }
+                None => {
+                    if self.bar_islands[side].surface.is_some()
+                        || self.bar_islands[side].layer_surface.is_some()
+                    {
+                        self.destroy_bar_island(side);
+                    }
+                }
+            }
+        }
+        let click_r = self.cfg.px(self.cfg.bar.click_radius).max(4.0);
+        let d = (click_r * 2.0).ceil().max(8.0) as u32;
+        let mt = (margin_top + body_h / 2.0 - click_r)
+            .max(0.0)
+            .round() as i32;
+        let need_hot = match &self.bar_hotspot {
+            Some(h) => h.closed || h.req_d != d || h.margin_top != mt,
+            None => true,
+        };
+        if need_hot {
+            self.create_bar_hotspot(qh, d, mt);
+        }
+    }
+
+    fn bar_global_body_x(&self, side: usize, body_w: f32) -> f32 {
+        match side {
+            osd_bar::SIDE_LEFT => self.cfg.bar.margin_left as f32,
+            osd_bar::SIDE_CENTER => (self.output_w - body_w) / 2.0,
+            _ => self.output_w - self.cfg.bar.margin_right as f32 - body_w,
+        }
+    }
+
+    fn render_bar_island(&mut self, qh: &QueueHandle<Self>, side: usize, now_ms: i64) {
+        if !self.bar_visible {
+            return;
+        }
+        if self.bar_islands[side].surface.is_none()
+            || !self.bar_islands[side].configured
+            || self.bar_islands[side].closed
+        {
+            return;
+        }
+        let spad = self.cfg.px(self.cfg.bar.shadow_pad);
+        let margin_top = self.cfg.bar.margin_top as f32;
+        let margin_left = self.cfg.bar.margin_left as f32;
+        let margin_right = self.cfg.bar.margin_right as f32;
+        let (body_w, surf_w, surf_h, global_x, body_x, body_y) = {
+            let Some(model) = self.bar_model.as_ref() else {
+                return;
+            };
+            let Some(layout) = model.layout(side) else {
+                return;
+            };
+            let body_w = layout.body_w;
+            let sw = match side {
+                osd_bar::SIDE_LEFT => margin_left + body_w + spad,
+                osd_bar::SIDE_RIGHT => spad + body_w + margin_right,
+                _ => body_w + 2.0 * spad,
+            };
+            let sh = margin_top + layout.body_h + spad;
+            let sw = sw.ceil().max(8.0) as u32;
+            let sh = sh.ceil().max(8.0) as u32;
+            let gx = self.bar_global_body_x(side, body_w);
+            let bx = match side {
+                osd_bar::SIDE_LEFT => margin_left,
+                _ => spad,
+            };
+            let by = margin_top;
+            (body_w, sw, sh, gx, bx, by)
+        };
+        let _ = body_w;
+        let Some(mut canvas) = Canvas::new(surf_w as f32, surf_h as f32) else {
+            return;
+        };
+        {
+            let Some(model) = self.bar_model.as_mut() else {
+                return;
+            };
+            model.render_island(
+                side,
+                &mut canvas,
+                &self.cfg,
+                &self.state,
+                &mut self.icons,
+                &mut self.text,
+                now_ms,
+                global_x,
+                body_x,
+                body_y,
+            );
+        }
+        let pw = canvas.pixmap.width();
+        let ph = canvas.pixmap.height();
+        let mut argb = Vec::new();
+        canvas.to_argb8888(&mut argb);
+        let Some(shm_buf) = self.make_shm_buffer(qh, pw, ph, &argb) else {
+            return;
+        };
+        let buffer = shm_buf.buffer.clone();
+        self.buffers.push(shm_buf);
+        if let Some(surface) = &self.bar_islands[side].surface {
+            surface.attach(Some(&buffer), 0, 0);
+            surface.damage_buffer(0, 0, pw as i32, ph as i32);
+            surface.commit();
+            let _ = self.conn.flush();
+        }
+    }
+
+    fn render_bar(&mut self, qh: &QueueHandle<Self>, now_ms: i64, force: bool) {
+        if !self.bar_visible {
+            return;
+        }
+        let active = {
+            let Some(model) = self.bar_model.as_mut() else {
+                return;
+            };
+            model.active_ripples(now_ms, &self.cfg)
+        };
+        if !force && !active {
+            return;
+        }
+        for side in 0..osd_bar::SIDES {
+            let has = self
+                .bar_model
+                .as_ref()
+                .and_then(|m| m.layout(side))
+                .is_some();
+            if has {
+                self.render_bar_island(qh, side, now_ms);
+            }
+        }
+        if active {
+            let fps = self.cfg.bar.ripple.fps.clamp(5, 60);
+            self.bar_next_frame_at = now_ms + (1000 / fps as i64).max(16);
+        }
+    }
+
+    fn sync_interests(&mut self) {
+        let metrics = compute_interests(&self.cfg);
+        if self.last_interests.as_deref() == Some(metrics.as_slice()) {
+            return;
+        }
+        self.last_interests = Some(metrics.clone());
+        self.send_control(serde_json::json!({
+            "action": "set_interests",
+            "metrics": metrics,
+        }));
     }
 
     fn destroy_hot_surface(&mut self) {
@@ -957,7 +1434,7 @@ impl App {
             }
         }
         if !want && self.hot_shown {
-            if self.pointer_inside_osd || self.pointer_on_hot {
+            if self.pointer_inside_osd || self.pointer_on_hot || self.pointer_on_bar_hot {
                 self.hide_at = None;
                 want = true;
             } else if let Some(t) = self.hide_at {
@@ -1160,6 +1637,15 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
             .as_ref()
             .map(|l| l.id() == proxy.id())
             .unwrap_or(false);
+        let bar_idx = state
+            .bar_islands
+            .iter()
+            .position(|i| i.layer_surface.as_ref().map(|l| l.id() == proxy.id()).unwrap_or(false));
+        let is_bar_hot = state
+            .bar_hotspot
+            .as_ref()
+            .map(|h| h.layer_surface.id() == proxy.id())
+            .unwrap_or(false);
         match event {
             zwlr_layer_surface_v1::Event::Configure {
                 serial,
@@ -1183,6 +1669,19 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                         surface.commit();
                         let _ = state.conn.flush();
                     }
+                } else if let Some(idx) = bar_idx {
+                    state.bar_islands[idx].configured = true;
+                    state.bar_dirty = true;
+                } else if is_bar_hot {
+                    if let Some(hs) = state.bar_hotspot.as_mut() {
+                        hs.configured = true;
+                        if let Some(buf) = hs.buffer.as_ref() {
+                            hs.surface.attach(Some(&buf.buffer), 0, 0);
+                            hs.surface.damage_buffer(0, 0, buf.pw as i32, buf.ph as i32);
+                            hs.surface.commit();
+                        }
+                    }
+                    let _ = state.conn.flush();
                 }
             }
             zwlr_layer_surface_v1::Event::Closed => {
@@ -1191,6 +1690,14 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                     state.redraw_pending = true;
                 } else if is_hot {
                     state.hot_closed = true;
+                } else if let Some(idx) = bar_idx {
+                    state.bar_islands[idx].closed = true;
+                    state.bar_dirty = true;
+                } else if is_bar_hot {
+                    if let Some(hs) = state.bar_hotspot.as_mut() {
+                        hs.closed = true;
+                    }
+                    state.bar_dirty = true;
                 }
             }
             _ => {}
@@ -1256,6 +1763,20 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 {
                     state.log("pointer enter hot");
                     state.on_hot_enter();
+                } else if state
+                    .bar_hotspot
+                    .as_ref()
+                    .map(|h| h.surface.id() == surface.id())
+                    .unwrap_or(false)
+                {
+                    state.on_bar_hot_enter();
+                } else if state
+                    .bar_islands
+                    .iter()
+                    .any(|i| i.surface.as_ref().map(|s| s.id() == surface.id()).unwrap_or(false))
+                {
+                    state.pointer_target = PointerTarget::BarOther;
+                    state.log("pointer enter bar island");
                 } else {
                     state.log("pointer enter other surface");
                 }
@@ -1277,6 +1798,15 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 {
                     state.log("pointer leave hot");
                     state.on_hot_leave();
+                } else if state
+                    .bar_hotspot
+                    .as_ref()
+                    .map(|h| h.surface.id() == surface.id())
+                    .unwrap_or(false)
+                {
+                    state.on_bar_hot_leave();
+                } else if state.pointer_target == PointerTarget::BarOther {
+                    state.pointer_target = PointerTarget::None;
                 }
             }
             wl_pointer::Event::Motion {
@@ -1298,11 +1828,82 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                     if let WEnum::Value(wl_pointer::ButtonState::Pressed) = button_state {
                         if state.pointer_target == PointerTarget::Osd {
                             state.handle_osd_click();
+                        } else if state.pointer_target == PointerTarget::BarHot {
+                            state.on_bar_hot_click();
                         }
                     }
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, ()> for App {
+    fn event(
+        state: &mut Self,
+        _output: &wl_output::WlOutput,
+        event: wl_output::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_output::Event::Mode {
+                flags,
+                width,
+                height,
+                ..
+            } => {
+                if matches!(flags, WEnum::Value(f) if f.contains(wl_output::Mode::Current)) {
+                    let _ = height;
+                    state.output_mode_w = width as f32;
+                    if !state.output_logical {
+                        state.output_w = (width as f32 / state.output_scale.max(1.0)).max(1.0);
+                    }
+                    state.bar_dirty = true;
+                }
+            }
+            wl_output::Event::Scale { factor } => {
+                state.output_scale = (factor.max(1)) as f32;
+                if !state.output_logical {
+                    state.output_w = (state.output_mode_w / state.output_scale).max(1.0);
+                }
+                state.bar_dirty = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<zxdg_output_manager_v1::ZxdgOutputManagerV1, ()> for App {
+    fn event(
+        _state: &mut Self,
+        _proxy: &zxdg_output_manager_v1::ZxdgOutputManagerV1,
+        _event: zxdg_output_manager_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<zxdg_output_v1::ZxdgOutputV1, ()> for App {
+    fn event(
+        state: &mut Self,
+        _proxy: &zxdg_output_v1::ZxdgOutputV1,
+        event: zxdg_output_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let zxdg_output_v1::Event::LogicalSize { width, height } = event {
+            let _ = height;
+            if width > 0 {
+                state.output_w = width as f32;
+                state.output_logical = true;
+                state.bar_dirty = true;
+            }
         }
     }
 }
@@ -1329,6 +1930,14 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         .bind::<zwlr_layer_shell_v1::ZwlrLayerShellV1, _, _>(&qh, 1..=4, ())
         .map_err(|e| format!("bind wlr-layer-shell: {e}"))?;
     let seat = globals.bind::<wl_seat::WlSeat, _, _>(&qh, 1..=1, ()).ok();
+    let output = globals.bind::<wl_output::WlOutput, _, _>(&qh, 1..=4, ()).ok();
+    let xdg_output_manager = globals
+        .bind::<zxdg_output_manager_v1::ZxdgOutputManagerV1, _, _>(&qh, 1..=3, ())
+        .ok();
+    let xdg_output = match (&xdg_output_manager, &output) {
+        (Some(manager), Some(out)) => Some(manager.get_xdg_output(out, &qh, ())),
+        _ => None,
+    };
 
     let cfg = load_config(&paths.config_path);
     let registry = build_registry();
@@ -1375,12 +1984,34 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         pointer_pos: (0.0, 0.0),
         pointer: None,
         _seat: seat,
+        _output: output,
+        _xdg_output_manager: xdg_output_manager,
+        _xdg_output: xdg_output,
+        output_logical: false,
         hot_surface: None,
         hot_layer_surface: None,
         hot_buffer: None,
         hot_configured: false,
         hot_closed: false,
         hot_signature: String::new(),
+        bar_model: None,
+        bar_islands: [
+            BarIslandSurface::default(),
+            BarIslandSurface::default(),
+            BarIslandSurface::default(),
+        ],
+        bar_hotspot: None,
+        bar_visible: false,
+        bar_dirty: true,
+        bar_ripple_active: false,
+        bar_next_frame_at: 0,
+        bar_next_tick_at: 0,
+        fullscreen_check_at: 0,
+        output_w: 1920.0,
+        output_mode_w: 1920.0,
+        output_scale: 1.0,
+        pointer_on_bar_hot: false,
+        last_interests: None,
         inotify_fd,
         watch_wd: -1,
     };
@@ -1411,6 +2042,33 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         if app.hot_closed {
             app.sync_hot_edge(&qh);
         }
+        if app.cfg.bar.enabled {
+            if app.bar_islands.iter().any(|i| i.closed)
+                || app.bar_hotspot.as_ref().map(|h| h.closed).unwrap_or(false)
+            {
+                app.bar_dirty = true;
+            }
+            if now >= app.bar_next_tick_at {
+                let mut changed = false;
+                if let Some(model) = app.bar_model.as_mut() {
+                    changed = model.tick_widgets(now);
+                }
+                if changed {
+                    app.bar_dirty = true;
+                }
+                let interval = app
+                    .bar_model
+                    .as_ref()
+                    .and_then(|m| m.animation_interval_ms())
+                    .unwrap_or(1000)
+                    .max(100) as i64;
+                app.bar_next_tick_at = now + interval;
+            }
+            if app.cfg.bar.hide_on_fullscreen && now >= app.fullscreen_check_at {
+                app.send_control(serde_json::json!({ "action": "refresh" }));
+                app.fullscreen_check_at = now + 1000;
+            }
+        }
         app.update_visibility(now);
         if app.visible {
             let interval = app
@@ -1437,6 +2095,40 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             }
         }
 
+        if app.bar_dirty {
+            app.sync_bar_surfaces(&qh, now);
+            if app.bar_visible {
+                app.render_bar(&qh, now, true);
+            }
+            app.bar_dirty = false;
+            let active = if app.bar_visible {
+                app.bar_model
+                    .as_mut()
+                    .map(|m| m.active_ripples(now, &app.cfg))
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            app.bar_ripple_active = active;
+        } else if app.bar_visible && app.cfg.bar.enabled {
+            let active = app
+                .bar_model
+                .as_mut()
+                .map(|m| m.active_ripples(now, &app.cfg))
+                .unwrap_or(false);
+            if active {
+                if now >= app.bar_next_frame_at {
+                    app.render_bar(&qh, now, false);
+                }
+                app.bar_ripple_active = true;
+            } else if app.bar_ripple_active {
+                app.render_bar(&qh, now, true);
+                app.bar_ripple_active = false;
+            }
+        } else if !app.cfg.bar.enabled && !app.bar_dirty {
+            app.bar_ripple_active = false;
+        }
+
         let mut timeout = if app.meta_visible {
             let stale_at = app.state.updated_ms + STATE_STALE_MS + 50;
             (stale_at - now).clamp(20, 250)
@@ -1461,6 +2153,18 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         }
         let cfg_in = app.config_check_at - now;
         timeout = timeout.min(cfg_in.clamp(0, 1000));
+        if app.cfg.bar.enabled && app.bar_visible {
+            let tick_in = app.bar_next_tick_at - now;
+            timeout = timeout.min(tick_in.clamp(20, 1000));
+            if app.bar_ripple_active {
+                let frame_in = app.bar_next_frame_at - now;
+                timeout = timeout.min(frame_in.clamp(8, 100));
+            }
+        }
+        if app.cfg.bar.enabled && app.cfg.bar.hide_on_fullscreen {
+            let fs_in = app.fullscreen_check_at - now;
+            timeout = timeout.min(fs_in.clamp(20, 1000));
+        }
 
         // Poll Wayland + inotify.
         let mut pfds: Vec<libc::pollfd> = Vec::new();

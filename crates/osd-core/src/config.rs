@@ -84,6 +84,102 @@ impl Default for HotEdgeConfig {
     }
 }
 
+
+#[derive(Clone, Debug)]
+pub struct BarRippleConfig {
+    pub enabled: bool,
+    pub max_height: f32,
+    pub speed: f32,
+    pub initial_wavelength: f32,
+    pub wavelength_time_growth: f32,
+    pub wavelength_space_growth: f32,
+    pub decay_ms: f32,
+    pub space_decay: f32,
+    pub duration_ms: f32,
+    pub opacity: f32,
+    pub fps: u32,
+}
+
+impl Default for BarRippleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_height: 15.0,
+            speed: 185.0,
+            initial_wavelength: 34.0,
+            wavelength_time_growth: 0.70,
+            wavelength_space_growth: 0.008,
+            decay_ms: 1050.0,
+            space_decay: 320.0,
+            duration_ms: 3200.0,
+            opacity: 0.55,
+            fps: 30,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BarConfig {
+    pub enabled: bool,
+    pub hide_on_fullscreen: bool,
+    pub margin_top: i32,
+    pub margin_left: i32,
+    pub margin_right: i32,
+    pub padding_x: f32,
+    pub padding_y: f32,
+    pub gap: f32,
+    pub radius: f32,
+    pub border_width: f32,
+    pub opacity: f32,
+    pub shadow: bool,
+    pub shadow_pad: f32,
+    pub shadow_opacity: f32,
+    pub background: Rgba,
+    pub border: Rgba,
+    pub click_radius: f32,
+    pub dot_opacity: f32,
+    pub font_size: f32,
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+    pub ripple: BarRippleConfig,
+}
+
+impl Default for BarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hide_on_fullscreen: false,
+            margin_top: 0,
+            margin_left: 10,
+            margin_right: 10,
+            padding_x: 8.0,
+            padding_y: 4.0,
+            gap: 10.0,
+            radius: 14.0,
+            border_width: 1.0,
+            opacity: 1.0,
+            shadow: true,
+            shadow_pad: 6.0,
+            shadow_opacity: 0.28,
+            background: Rgba::new(18.0 / 255.0, 19.0 / 255.0, 24.0 / 255.0, 0.58),
+            border: Rgba::new(1.0, 1.0, 1.0, 0.10),
+            click_radius: 11.0,
+            dot_opacity: 0.12,
+            font_size: 12.0,
+            left: vec!["network".into(), "volume".into()],
+            center: vec!["clock".into()],
+            right: vec![
+                "battery".into(),
+                "temperature".into(),
+                "cpu".into(),
+                "memory".into(),
+            ],
+            ripple: BarRippleConfig::default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct OsdConfig {
     pub position: String,
@@ -112,6 +208,7 @@ pub struct OsdConfig {
     pub layout: Vec<String>,
     pub widgets: serde_json::Map<String, Value>,
     pub hot_edge: HotEdgeConfig,
+    pub bar: BarConfig,
 }
 
 pub const DEFAULT_LAYOUT: &[&str] = &["system", "separator", "workspaces", "separator", "media"];
@@ -145,6 +242,7 @@ impl Default for OsdConfig {
             layout: DEFAULT_LAYOUT.iter().map(|s| s.to_string()).collect(),
             widgets: serde_json::Map::new(),
             hot_edge: HotEdgeConfig::default(),
+            bar: BarConfig::default(),
         }
     }
 }
@@ -358,6 +456,64 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.hot_edge.hide_delay_ms = val_i64(he, "hide_delay_ms", c.hot_edge.hide_delay_ms).clamp(0, 5000);
     }
 
+    if let Some(bar) = root.get("bar").filter(|v| v.is_object()) {
+        let b = Some(bar);
+        c.bar.enabled = val_bool(b, "enabled", c.bar.enabled);
+        c.bar.hide_on_fullscreen = val_bool(b, "hide_on_fullscreen", c.bar.hide_on_fullscreen);
+        c.bar.margin_top = val_i64(b, "margin_top", c.bar.margin_top as i64) as i32;
+        c.bar.margin_left = val_i64(b, "margin_left", c.bar.margin_left as i64) as i32;
+        c.bar.margin_right = val_i64(b, "margin_right", c.bar.margin_right as i64) as i32;
+        c.bar.padding_x = val_f32(b, "padding_x", c.bar.padding_x);
+        c.bar.padding_y = val_f32(b, "padding_y", c.bar.padding_y);
+        c.bar.gap = val_f32(b, "gap", c.bar.gap);
+        c.bar.radius = val_f32(b, "radius", c.bar.radius);
+        c.bar.border_width = val_f32(b, "border_width", c.bar.border_width);
+        c.bar.opacity = val_f32(b, "opacity", c.bar.opacity);
+        c.bar.shadow = val_bool(b, "shadow", c.bar.shadow);
+        c.bar.shadow_pad = val_f32(b, "shadow_pad", c.bar.shadow_pad);
+        c.bar.shadow_opacity = val_f32(b, "shadow_opacity", c.bar.shadow_opacity);
+        c.bar.click_radius = val_f32(b, "click_radius", c.bar.click_radius);
+        c.bar.dot_opacity = val_f32(b, "dot_opacity", c.bar.dot_opacity);
+        c.bar.font_size = val_f32(b, "font_size", c.bar.font_size);
+        if let Some(s) = bar.get("background").and_then(|v| v.as_str()).and_then(parse_color) {
+            c.bar.background = s;
+        }
+        if let Some(s) = bar.get("border").and_then(|v| v.as_str()).and_then(parse_color) {
+            c.bar.border = s;
+        }
+        let parse_slots = |key: &str, dst: &mut Vec<String>| {
+            if let Some(arr) = bar.get(key).and_then(|v| v.as_array()) {
+                let list: Vec<String> = arr
+                    .iter()
+                    .filter_map(|v| match v {
+                        Value::String(s) => Some(s.trim().to_string()),
+                        Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    })
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                *dst = list;
+            }
+        };
+        parse_slots("left", &mut c.bar.left);
+        parse_slots("center", &mut c.bar.center);
+        parse_slots("right", &mut c.bar.right);
+        if let Some(r) = bar.get("ripple").filter(|v| v.is_object()) {
+            let r = Some(r);
+            c.bar.ripple.enabled = val_bool(r, "enabled", c.bar.ripple.enabled);
+            c.bar.ripple.max_height = val_f32(r, "max_height", c.bar.ripple.max_height);
+            c.bar.ripple.speed = val_f32(r, "speed", c.bar.ripple.speed);
+            c.bar.ripple.initial_wavelength = val_f32(r, "initial_wavelength", c.bar.ripple.initial_wavelength);
+            c.bar.ripple.wavelength_time_growth = val_f32(r, "wavelength_time_growth", c.bar.ripple.wavelength_time_growth);
+            c.bar.ripple.wavelength_space_growth = val_f32(r, "wavelength_space_growth", c.bar.ripple.wavelength_space_growth);
+            c.bar.ripple.decay_ms = val_f32(r, "decay_ms", c.bar.ripple.decay_ms);
+            c.bar.ripple.space_decay = val_f32(r, "space_decay", c.bar.ripple.space_decay);
+            c.bar.ripple.duration_ms = val_f32(r, "duration_ms", c.bar.ripple.duration_ms);
+            c.bar.ripple.opacity = val_f32(r, "opacity", c.bar.ripple.opacity);
+            c.bar.ripple.fps = val_i64(r, "fps", c.bar.ripple.fps as i64) as u32;
+        }
+    }
+
     // Clamp to sensible ranges (same policy as the C frontend).
     c.margin_top = c.margin_top.max(0);
     c.margin_bottom = c.margin_bottom.max(0);
@@ -379,6 +535,31 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.max_icons = c.max_icons.clamp(1, MAX_CONFIG_ICONS as usize);
     c.minimized_opacity = c.minimized_opacity.clamp(0.0, 1.0);
     c.meta_hide_delay_ms = c.meta_hide_delay_ms.clamp(0, 2000);
+    // bar clamps
+    c.bar.margin_top = c.bar.margin_top.clamp(0, 512);
+    c.bar.margin_left = c.bar.margin_left.clamp(0, 512);
+    c.bar.margin_right = c.bar.margin_right.clamp(0, 512);
+    c.bar.padding_x = c.bar.padding_x.clamp(0.0, 64.0);
+    c.bar.padding_y = c.bar.padding_y.clamp(0.0, 64.0);
+    c.bar.gap = c.bar.gap.clamp(0.0, 128.0);
+    c.bar.radius = c.bar.radius.clamp(0.0, 64.0);
+    c.bar.border_width = c.bar.border_width.clamp(0.0, 8.0);
+    c.bar.opacity = c.bar.opacity.clamp(0.0, 1.0);
+    c.bar.shadow_pad = c.bar.shadow_pad.clamp(0.0, 48.0);
+    c.bar.shadow_opacity = c.bar.shadow_opacity.clamp(0.0, 1.0);
+    c.bar.click_radius = c.bar.click_radius.clamp(4.0, 64.0);
+    c.bar.dot_opacity = c.bar.dot_opacity.clamp(0.0, 1.0);
+    c.bar.font_size = c.bar.font_size.clamp(4.0, 48.0);
+    c.bar.ripple.max_height = c.bar.ripple.max_height.clamp(0.0, 64.0);
+    c.bar.ripple.speed = c.bar.ripple.speed.clamp(1.0, 4096.0);
+    c.bar.ripple.initial_wavelength = c.bar.ripple.initial_wavelength.clamp(2.0, 512.0);
+    c.bar.ripple.wavelength_time_growth = c.bar.ripple.wavelength_time_growth.clamp(0.0, 16.0);
+    c.bar.ripple.wavelength_space_growth = c.bar.ripple.wavelength_space_growth.clamp(0.0, 1.0);
+    c.bar.ripple.decay_ms = c.bar.ripple.decay_ms.clamp(50.0, 30000.0);
+    c.bar.ripple.space_decay = c.bar.ripple.space_decay.clamp(8.0, 4096.0);
+    c.bar.ripple.duration_ms = c.bar.ripple.duration_ms.clamp(100.0, 60000.0);
+    c.bar.ripple.opacity = c.bar.ripple.opacity.clamp(0.0, 1.0);
+    c.bar.ripple.fps = c.bar.ripple.fps.clamp(5, 60);
     if c.position.is_empty() {
         c.position = "top-center".into();
     }

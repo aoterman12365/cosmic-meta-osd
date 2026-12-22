@@ -26,10 +26,10 @@ cosmic-meta-osd-daemon (backend)
   ├── built-in Rust providers (COSMIC / niri / sway / scroll / Hyprland / mango)
   ├── evdev Meta monitoring, desktop-entry/icon resolution and PNG icon cache
   └── atomic writes:
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces (including scratchpad) + meta_held
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/state.json   # workspaces (including scratchpad) + meta_held + fullscreen
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json
         $XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png
-        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # battery / temperature / CPU / memory
+        $XDG_RUNTIME_DIR/cosmic-meta-osd/system.json  # battery / temperature / CPU / memory / network / volume
 
 cosmic-meta-osd (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text/gradient, widget trait/registry
@@ -38,6 +38,12 @@ cosmic-meta-osd (this repository, Rust workspace)
   ├── crates/widget-workspaces    workspace pills and app icons
   ├── crates/widget-separator     vertical separator
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
+  ├── crates/widget-clock         floating bar clock widget
+  ├── crates/widget-network       floating bar network status/rate widget
+  ├── crates/widget-volume        floating bar volume widget
+  ├── crates/widget-metrics       bar battery/temperature/cpu/memory widgets
+  ├── crates/bar-ripple           translucent gradient ripple field: spatio-temporal decay and color addition
+  ├── crates/osd-bar              three-island floating bar layout, rendering and ripple triggers
   └── crates/cosmic-meta-osd      binary: Wayland layer-shell, inotify, main loop
 ```
 
@@ -45,6 +51,7 @@ cosmic-meta-osd (this repository, Rust workspace)
 - The frontend does not scan `.desktop` files or open input devices; workspace and icon state (including the scratchpad workspace) come from the backend files. Scratchpad windows are emitted by the backend as a regular workspace entry with a distinct name, so the frontend renders them with the exact same workspace pill code.
 - Widgets are Rust workspace crates registered through a `Widget` trait + `WidgetRegistry`; the `layout` array controls their order.
 - cava is started only when the OSD is visible, media is playing and visualizer is enabled; it is stopped immediately on hide or pause.
+- The floating bar and OSD share one process, Wayland connection, font/text caches and state watcher; disabled bar widgets are never instantiated and disabling the bar creates no bar surfaces.
 
 ## ✨ Highlights
 
@@ -60,7 +67,9 @@ cosmic-meta-osd (this repository, Rust workspace)
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
-- 🧩 **Plugin layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; built-ins: `system`, `workspaces`, `separator`, `media`
+- 🪟 **Floating top bar**: three independent `overlay` layer-shell islands (left/center/right) plus a transparent center click hotspot; flush to the top edge by default (`margin_top=0`) without reserving window space; island slots, content, background opacity and shadow are configurable
+- 🌊 **Ripple cues**: temperature/CPU/memory/battery/network/volume changes emit a translucent gradient wave from the widget, decaying in time and space while wavelengths stretch and peaks fall; different widget colors add together and are clipped to the floating islands only
+- 🧩 **Plugin layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; OSD built-ins: `system`, `separator`, `workspaces`, `media`; bar built-ins: `clock`, `network`, `volume`, `battery`, `temperature`, `cpu`, `memory`
 - ⚡ **Hot reload**: `config.json` reloads within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json`
 - 🛡 **Stale protection**: OSD automatically hides if backend `updated_ms` is older than 3 seconds
 - Old `config.json` fields keep working; a default layout is used when `layout` is omitted
@@ -143,6 +152,64 @@ Override with `COSMIC_META_OSD_CONFIG=/path/to/config.json`. See [`examples/conf
 | `hide_delay_ms` | `600` | Delay before hiding after the pointer leaves (ms) |
 
 While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock` to the daemon, whose provider translates them into the appropriate compositor command.
+
+### `bar`
+
+The floating top bar shares the config file and process with the OSD. When enabled it creates three independent floating islands (left/center/right) plus a transparent hotspot fixed at the horizontal screen center (clicking it shows the OSD, leaving it starts the delayed hide; the visual islands never take pointer input).
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `enabled` | `false` | Enable the floating bar (enabled in the example config) |
+| `hide_on_fullscreen` | `false` | Hide while a fullscreen window is active; visible by default, opt-in here |
+| `margin_top` | `0` | Distance from the top edge in logical pixels; `0` is flush with the top |
+| `margin_left` / `margin_right` | `10` / `10` | Distance of left/right islands from the screen edges |
+| `padding_x` / `padding_y` | `8` / `4` | Inner padding of each island |
+| `gap` | `10` | Gap between widgets inside one island |
+| `radius` | `14` | Island corner radius |
+| `border_width` | `1` | Border width |
+| `opacity` | `1.0` | Global opacity multiplier |
+| `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | Island background/border colors |
+| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `6` / `0.28` | Soft shadow toggle, transparent padding and opacity |
+| `click_radius` / `dot_opacity` | `11` / `0.12` | Center hotspot radius and subtle dot opacity (0 hides it) |
+| `font_size` | `12` | Default bar widget font size |
+| `left` / `center` / `right` | `["network","volume"]` / `["clock"]` / `["battery","temperature","cpu","memory"]` | Widget lists for each slot; move widgets freely or leave slots empty; the center hotspot always stays available |
+| `ripple.*` | see below | Global ripple parameters |
+
+`bar.ripple`:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `enabled` | `true` | Enable ripple effects |
+| `max_height` | `15` | Maximum ripple height in logical pixels |
+| `speed` | `185` | Wavefront speed in logical pixels/second |
+| `initial_wavelength` | `34` | Initial wavelength |
+| `wavelength_time_growth` | `0.70` | Wavelength stretch factor per second |
+| `wavelength_space_growth` | `0.008` | Wavelength stretch factor per logical pixel of distance |
+| `decay_ms` | `1050` | Temporal amplitude decay constant in milliseconds |
+| `space_decay` | `320` | Spatial amplitude decay distance in logical pixels |
+| `duration_ms` | `3200` | Maximum lifetime of one ripple |
+| `opacity` | `0.55` | Overall ripple surface opacity |
+| `fps` | `30` | Animation frame rate only while ripples are active; no timer runs when idle |
+
+Bar widgets are configured under `widgets.<name>` in the same table as OSD widgets. Values are shown without name prefixes by default; customize `prefix` / `suffix` as needed:
+
+```json
+"widgets": {
+  "clock": { "format": "%H:%M" },
+  "network": { "wifi_label": "WLAN", "ethernet_label": "ETH", "offline_label": "OFF", "show_rate": false },
+  "volume": { "prefix": "", "suffix": "%" },
+  "battery": { "prefix": "", "suffix": "%" },
+  "temperature": { "prefix": "", "suffix": "°C" },
+  "cpu": { "prefix": "", "suffix": "%" },
+  "memory": { "prefix": "", "suffix": "%" }
+}
+```
+
+- `clock`: `format` accepts `strftime`-style strings (`%H:%M`, `%S`, ...); refreshes per second when `%S` is present, otherwise per minute.
+- `network`: `wifi_label`, `ethernet_label`, `other_label`, `offline_label`, `unavailable_label`, `show_rate`, `rate_suffix`, `prefix`/`suffix`, `font_size`, `text_color`.
+- `volume`: `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
+- `battery` / `temperature` / `cpu` / `memory`: `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`.
+- Each changing widget may define a `ripple` object: `enabled`, `color_low`, `color_high`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed_scale`, `wavelength_scale`, `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; overlapping ripples are additively blended.
 
 ### `widgets.system`
 
@@ -248,11 +315,11 @@ cava's generated config lives at `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava-<pid>.co
 
 Files read by the frontend:
 
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]` (scratchpad windows appear as a regular workspace entry added by the backend)
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/state.json`: `meta_held`, `fullscreen`, `updated_ms` (`CLOCK_MONOTONIC` ms), `workspaces[]` (scratchpad windows appear as a regular workspace entry added by the backend)
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` metrics and `updated_ms`
-- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`; the daemon also supports `activate_workspace`)
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`, `activate_workspace`, `set_interests`)
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 
