@@ -686,6 +686,8 @@ fn draw_island_base(
     let bg = cfg.bar.background;
     let bg_alpha = (bg.a * cfg.bar.opacity).clamp(0.0, 1.0);
     let shadow_alpha = if cfg.bar.shadow { cfg.bar.shadow_opacity.clamp(0.0, 1.0) } else { 0.0 };
+    let inner_h = cfg.px(cfg.bar.inner_shadow_height).max(0.0);
+    let inner_alpha = cfg.bar.inner_shadow_opacity.clamp(0.0, 1.0);
     let spad = cfg.px(cfg.bar.shadow_pad).max(0.5);
     let feather = cfg.px(cfg.bar.edge_feather).max(0.001);
     let min_alpha = cfg.bar.edge_min_alpha.clamp(0.0, 1.0);
@@ -703,12 +705,21 @@ fn draw_island_base(
             let inside = 1.0 - smoothstep01(((sd + aa) / (2.0 * aa)).clamp(0.0, 1.0));
             let edge_mask = smoothstep01((-sd / feather).clamp(0.0, 1.0));
             let a_bg = bg_alpha * inside * (min_alpha + (1.0 - min_alpha) * edge_mask);
-            let out_a = a_bg + shadow * (1.0 - a_bg);
+            let inset = if inner_h > 0.0 && inner_alpha > 0.0 && inside > 0.001 {
+                let d = (-sd).max(0.0);
+                let t = (d / inner_h).clamp(0.0, 1.0);
+                inner_alpha * (1.0 - smoothstep01(t)) * inside
+            } else {
+                0.0
+            };
+            let a_capsule = a_bg + inset * (1.0 - a_bg);
+            let color_scale = 1.0 - inset;
+            let out_a = a_capsule + shadow * (1.0 - a_capsule);
             if out_a <= 0.0005 { continue; }
             let idx = ((py as u32 * pw as u32) + px as u32) as usize * 4;
-            data[idx] = (bg.r * a_bg * 255.0).round().clamp(0.0, 255.0) as u8;
-            data[idx + 1] = (bg.g * a_bg * 255.0).round().clamp(0.0, 255.0) as u8;
-            data[idx + 2] = (bg.b * a_bg * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx] = (bg.r * a_bg * color_scale * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 1] = (bg.g * a_bg * color_scale * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 2] = (bg.b * a_bg * color_scale * 255.0).round().clamp(0.0, 255.0) as u8;
             data[idx + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
