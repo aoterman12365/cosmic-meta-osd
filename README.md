@@ -162,7 +162,8 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | `enabled` | `false` | Enable the floating bar (enabled in the example config) |
 | `hide_on_fullscreen` | `false` | Hide while a fullscreen window is active; visible by default, opt-in here |
 | `margin_top` | `0` | Distance from the top edge in logical pixels; `0` is flush with the top |
-| `margin_left` / `margin_right` | `10` / `10` | Distance of left/right islands from the screen edges |
+| `margin_left` / `margin_right` | `0` / `0` | Distance of left/right content boxes from the screen edges |
+| `bleed_top` / `bleed_left` / `bleed_right` | `5` / `6` / `6` | Logical pixels the island background/border/ripple extends off-screen and gets clipped by the edge; widgets and text stay inside the on-screen content box |
 | `padding_x` / `padding_y` | `8` / `4` | Inner padding of each island |
 | `gap` | `10` | Gap between widgets inside one island |
 | `radius` | `14` | Island corner radius |

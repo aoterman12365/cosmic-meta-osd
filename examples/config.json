@@ -205,8 +205,8 @@
     "enabled": true,
     "hide_on_fullscreen": false,
     "margin_top": 0,
-    "margin_left": 10,
-    "margin_right": 10,
+    "margin_left": 0,
+    "margin_right": 0,
     "padding_x": 8,
     "padding_y": 4,
     "gap": 10,
@@ -246,6 +246,9 @@
       "duration_ms": 3200,
       "opacity": 0.55,
       "fps": 30
-    }
+    },
+    "bleed_top": 5,
+    "bleed_left": 6,
+    "bleed_right": 6
   }
 }

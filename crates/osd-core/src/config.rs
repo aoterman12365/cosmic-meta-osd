@@ -125,6 +125,9 @@ pub struct BarConfig {
     pub margin_top: i32,
     pub margin_left: i32,
     pub margin_right: i32,
+    pub bleed_top: f32,
+    pub bleed_left: f32,
+    pub bleed_right: f32,
     pub padding_x: f32,
     pub padding_y: f32,
     pub gap: f32,
@@ -151,8 +154,11 @@ impl Default for BarConfig {
             enabled: false,
             hide_on_fullscreen: false,
             margin_top: 0,
-            margin_left: 10,
-            margin_right: 10,
+            margin_left: 0,
+            margin_right: 0,
+            bleed_top: 5.0,
+            bleed_left: 6.0,
+            bleed_right: 6.0,
             padding_x: 8.0,
             padding_y: 4.0,
             gap: 10.0,
@@ -463,6 +469,9 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.bar.margin_top = val_i64(b, "margin_top", c.bar.margin_top as i64) as i32;
         c.bar.margin_left = val_i64(b, "margin_left", c.bar.margin_left as i64) as i32;
         c.bar.margin_right = val_i64(b, "margin_right", c.bar.margin_right as i64) as i32;
+        c.bar.bleed_top = val_f32(b, "bleed_top", c.bar.bleed_top);
+        c.bar.bleed_left = val_f32(b, "bleed_left", c.bar.bleed_left);
+        c.bar.bleed_right = val_f32(b, "bleed_right", c.bar.bleed_right);
         c.bar.padding_x = val_f32(b, "padding_x", c.bar.padding_x);
         c.bar.padding_y = val_f32(b, "padding_y", c.bar.padding_y);
         c.bar.gap = val_f32(b, "gap", c.bar.gap);
@@ -539,6 +548,9 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.margin_top = c.bar.margin_top.clamp(0, 512);
     c.bar.margin_left = c.bar.margin_left.clamp(0, 512);
     c.bar.margin_right = c.bar.margin_right.clamp(0, 512);
+    c.bar.bleed_top = c.bar.bleed_top.clamp(0.0, 64.0);
+    c.bar.bleed_left = c.bar.bleed_left.clamp(0.0, 64.0);
+    c.bar.bleed_right = c.bar.bleed_right.clamp(0.0, 64.0);
     c.bar.padding_x = c.bar.padding_x.clamp(0.0, 64.0);
     c.bar.padding_y = c.bar.padding_y.clamp(0.0, 64.0);
     c.bar.gap = c.bar.gap.clamp(0.0, 128.0);

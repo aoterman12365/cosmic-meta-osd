@@ -162,7 +162,8 @@ cargo run -- --preview /tmp/osd.png
 | `enabled` | `false` | 是否启用顶栏（示例配置启用） |
 | `hide_on_fullscreen` | `false` | 全屏时是否隐藏；默认保持显示，需要时用户可自行打开 |
 | `margin_top` | `0` | 顶栏主体距离上边缘的逻辑像素，`0` 为紧贴上边缘 |
-| `margin_left` / `margin_right` | `10` / `10` | 左右浮动块距屏幕边缘的逻辑像素 |
+| `margin_left` / `margin_right` | `0` / `0` | 左右浮动块内容框距屏幕边缘的逻辑像素 |
+| `bleed_top` / `bleed_left` / `bleed_right` | `5` / `6` / `6` | 浮动块背景/边框/波纹向屏幕外延伸并被边缘裁切的逻辑像素；文字和 widget 仍留在可见内容框内，默认略微出屏但文字不出屏 |
 | `padding_x` / `padding_y` | `8` / `4` | 浮动块内部 padding |
 | `gap` | `10` | 同一浮动块内 widget 间距 |
 | `radius` | `14` | 浮动块圆角 |
