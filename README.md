@@ -359,6 +359,16 @@ Files read by the frontend:
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 
+### UI iteration lab
+
+Tune ripples, spectral colors, edge feathering, shadow and source offsets live in the browser without touching the running bar:
+
+```bash
+./tools/ripple-lab/run.sh
+```
+
+See [`tools/ripple-lab/README.md`](tools/ripple-lab/README.md).
+
 ## 🔍 Debugging
 
 ```bash

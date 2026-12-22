@@ -359,6 +359,16 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 
+### UI 快速迭代实验场
+
+波纹、光谱、边缘羽化、阴影和波源偏移可以用 `tools/ripple-lab` 在浏览器里实时调参，不影响正在运行的真实 bar：
+
+```bash
+./tools/ripple-lab/run.sh
+```
+
+详见 [`tools/ripple-lab/README.md`](tools/ripple-lab/README.md)。
+
 ## 🔍 调试
 
 ```bash
