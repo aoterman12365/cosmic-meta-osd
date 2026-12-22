@@ -147,24 +147,28 @@
     },
     "clock": {
       "format": "%H:%M",
-      "anchor": "center"
+      "anchor": "center",
+      "slots": 5
     },
     "network": {
       "wifi_label": "WLAN",
       "ethernet_label": "ETH",
       "offline_label": "OFF",
-      "show_rate": false,
       "show_label": false,
       "alert": {
         "cooldown_ms": 2000
-      }
+      },
+      "glyph": "",
+      "slots": 2
     },
     "volume": {
       "prefix": "",
       "suffix": "",
       "alert": {
         "cooldown_ms": 450
-      }
+      },
+      "icon": "S",
+      "slots": 4
     },
     "battery": {
       "prefix": "",
@@ -172,7 +176,9 @@
       "alert": {
         "low": 15,
         "cooldown_ms": 2500
-      }
+      },
+      "icon": "P",
+      "slots": 5
     },
     "temperature": {
       "prefix": "",
@@ -181,7 +187,9 @@
         "high": 82,
         "delta": 6,
         "cooldown_ms": 6000
-      }
+      },
+      "icon": "T",
+      "slots": 4
     },
     "cpu": {
       "prefix": "",
@@ -191,7 +199,9 @@
         "delta": 22,
         "cooldown_ms": 4500
       },
-      "pad_zero": true
+      "pad_zero": true,
+      "icon": "C",
+      "slots": 5
     },
     "memory": {
       "prefix": "",
@@ -202,11 +212,14 @@
         "cooldown_ms": 7000
       },
       "decimals": 1,
-      "pad_zero": true
+      "pad_zero": true,
+      "icon": "R",
+      "slots": 6
     },
     "bar-workspaces": {
       "current_only": true,
-      "font_size": 12
+      "font_size": 12,
+      "slots": 2
     }
   },
   "hot_edge": {

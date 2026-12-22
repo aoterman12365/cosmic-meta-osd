@@ -1,3 +1,4 @@
+pub mod bar_item;
 pub mod config;
 pub mod icons;
 pub mod render;
@@ -5,6 +6,7 @@ pub mod runtime;
 pub mod text;
 pub mod widget;
 
+pub use bar_item::BarItem;
 pub use config::{load_config, parse_config, widget_config, HotEdgeConfig, OsdConfig, Rgba};
 pub use icons::IconStore;
 pub use render::{Canvas, Rect, Size, RENDER_SCALE};

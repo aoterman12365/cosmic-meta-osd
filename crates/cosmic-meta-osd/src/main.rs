@@ -555,6 +555,8 @@ struct App {
     output_scale: f32,
     pointer_on_bar_hot: bool,
     last_interests: Option<Vec<String>>,
+    bar_content: bar_content::BarContent,
+    external_bar_items: Vec<osd_core::BarItem>,
     ripple_listener: Option<UnixListener>,
     // inotify
     inotify_fd: RawFd,
@@ -905,6 +907,35 @@ impl App {
         let changed = self.icons.apply_icons_json(&text);
         if changed {
             self.base_dirty = true;
+        }
+        changed
+    }
+
+    fn reload_bar_items_file(&mut self) -> bool {
+        let path = self.paths.runtime_dir.join("bar-items.json");
+        let items: Vec<osd_core::BarItem> = match read_file_limited(&path, 4 * 1024 * 1024) {
+            Some(text) => {
+                let root: serde_json::Value = match serde_json::from_str(&text) {
+                    Ok(v) => v,
+                    Err(_) => return false,
+                };
+                let arr = if let Some(a) = root.as_array() {
+                    a.clone()
+                } else if let Some(a) = root.get("items").and_then(|v| v.as_array()) {
+                    a.clone()
+                } else {
+                    Vec::new()
+                };
+                arr.into_iter()
+                    .filter_map(|v| serde_json::from_value::<osd_core::BarItem>(v).ok())
+                    .collect()
+            }
+            None => Vec::new(),
+        };
+        let changed = !bars_items_equal(&self.external_bar_items, &items);
+        if changed {
+            self.external_bar_items = items;
+            self.bar_dirty = true;
         }
         changed
     }
@@ -1314,14 +1345,20 @@ impl App {
         let Some(mut model) = self.bar_model.take() else {
             return;
         };
-        model.prepare_layout(
+        let items = self.bar_content.collect(
+            &self.cfg,
+            &self.state,
+            now_ms,
+            &self.external_bar_items,
+        );
+        model.update_items(
+            &items,
             &self.cfg,
             &self.state,
             &mut self.text,
             now_ms,
             self.output_w,
         );
-        model.detect_triggers(&self.cfg, &self.state, now_ms);
         let body_h = model.body_height();
         let center_span = model.center_span_w();
         let center_extra = model.center_extra_h();
@@ -1792,6 +1829,7 @@ impl App {
                 self.reload_state_file();
                 self.reload_icons_file();
                 self.reload_system_file();
+                self.reload_bar_items_file();
             }
         }
     }
@@ -1825,6 +1863,7 @@ impl App {
                     changed |= self.reload_state_file();
                     changed |= self.reload_icons_file();
                     changed |= self.reload_system_file();
+                    changed |= self.reload_bar_items_file();
                     continue;
                 }
                 if ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
@@ -1847,6 +1886,8 @@ impl App {
                     changed |= self.reload_icons_file();
                 } else if name == "system.json" {
                     changed |= self.reload_system_file();
+                } else if name == "bar-items.json" {
+                    changed |= self.reload_bar_items_file();
                 }
             }
         }
@@ -2189,6 +2230,27 @@ delegate_noop!(App: ignore wl_surface::WlSurface);
 delegate_noop!(App: ignore wl_region::WlRegion);
 delegate_noop!(App: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
 
+fn bars_items_equal(a: &[osd_core::BarItem], b: &[osd_core::BarItem]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b.iter()).all(|(x, y)| {
+        x.id == y.id
+            && x.text == y.text
+            && x.font == y.font
+            && x.font_size == y.font_size
+            && x.weight == y.weight
+            && x.color == y.color
+            && x.island == y.island
+            && x.order == y.order
+            && x.slots == y.slots
+            && x.align == y.align
+            && x.anchor_center == y.anchor_center
+            && x.beat == y.beat
+            && x.visible == y.visible
+    })
+}
+
 fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("connect wayland: {e}"))?;
     let (globals, mut queue) =
@@ -2293,6 +2355,8 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         output_scale: 1.0,
         pointer_on_bar_hot: false,
         last_interests: None,
+        bar_content: bar_content::BarContent::new(),
+        external_bar_items: Vec::new(),
         ripple_listener,
         inotify_fd,
         watch_wd: -1,

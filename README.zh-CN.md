@@ -227,7 +227,7 @@ bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表�
 - `clock`：`format` 支持 `strftime` 风格（`%H:%M`、`%S` 等）；`%S` 时按秒刷新，否则按分钟刷新。
 - `network`：默认只绘制 wifi 伞形信号图标（`show_label=false`），不再显示 `WLAN` 文字；可用 `show_label=true` 恢复文字，或配置 `wifi_label` / `ethernet_label` / `other_label` / `offline_label` / `unavailable_label`、`show_rate`、`rate_suffix`、`prefix` / `suffix`、`font_size`、`text_color`。
 - `volume`：默认绘制喇叭图标 + 数字，默认不再显示 `%`（`suffix=""`）；支持 `show_icon`、`icon_scale`、`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
-- `battery` / `temperature` / `cpu` / `memory`：默认均在数字左侧绘制对应图标（电池/温度计/芯片/内存），默认不显示 `%`、`°C`、`G` 等单位（`suffix=""`）；`memory` 使用 `used_gb`（默认 `decimals=1`）；支持 `show_icon` / `icon_scale`、`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。`bar-workspaces` 默认 `current_only=true`，只显示当前聚焦工作区的一个数字，无其他信息。
+- 内容生成器输出完整的 `BarItem` 消息（`id`、`text`、`font`、`color`、`island`、`order`、`slots`、`align`、`anchor_center`、`beat`）；bar 只负责渲染，不解析 `C/R/T/S/P` 或字体内容。当前内置生成器在 `widgets.<name>.icon` 中配置完整显示前缀（CPU=`C`、内存=`R`、温度=`T`、音量=`S`、电池=`P`），网络消息使用 Nerd Font 字形文本（`widgets.network.glyph`，默认 `\uf1eb`）；外部生成器可写 `$XDG_RUNTIME_DIR/cosmic-meta-osd/bar-items.json` 数组覆盖/追加消息。
 手动触发中心灵动岛事件提示（测试用）：
 
 ```bash
