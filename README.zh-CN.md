@@ -161,9 +161,8 @@ cargo run -- --preview /tmp/osd.png
 | --- | --- | --- |
 | `enabled` | `false` | 是否启用顶栏（示例配置启用） |
 | `hide_on_fullscreen` | `false` | 全屏时是否隐藏；默认保持显示，需要时用户可自行打开 |
-| `margin_top` | `0` | 顶栏主体距离上边缘的逻辑像素，`0` 为紧贴上边缘 |
-| `margin_left` / `margin_right` | `0` / `0` | 左右浮动块内容框距屏幕边缘的逻辑像素 |
-| `bleed_top` / `bleed_left` / `bleed_right` | `5` / `6` / `6` | 浮动块背景/边框/波纹向屏幕外延伸并被边缘裁切的逻辑像素；文字和 widget 仍留在可见内容框内，默认略微出屏但文字不出屏 |
+| `margin_top` | `0` | 整个中间/左右浮动块距上边缘的逻辑像素；可为负值，整个浮动块连同文字一起上移，由屏幕边缘自然裁切，不改变圆角形状 |
+| `margin_left` / `margin_right` | `0` / `0` | 左/右浮动块距左右边缘的逻辑像素；可为负值，整个浮动块连同文字一起移出屏幕一点，不改变形状 |
 | `padding_x` / `padding_y` | `8` / `4` | 浮动块内部 padding |
 | `gap` | `10` | 同一浮动块内 widget 间距 |
 | `radius` | `14` | 浮动块圆角 |
@@ -211,6 +210,22 @@ bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表�
 - `volume`：`prefix` / `suffix`、`muted_label`、`unavailable_label`、`font_size`、`text_color`。
 - `battery` / `temperature` / `cpu` / `memory`：`prefix` / `suffix`、`min` / `max`、`decimals`、`font_size`、`text_color`。
 - 每个会变化的信息 widget 可写 `ripple` 子对象：`enabled`、`color_low`、`color_high`、`delta`、`high`、`low`、`cooldown_ms`、`rate_threshold`、`speed_scale`、`wavelength_scale`、`decay_scale`。默认颜色分别为网络蓝、音量紫、电池绿、温度橙、CPU 青、内存紫；波纹使用加色混合，叠加处自然混色。
+
+手动触发某个组件的波纹（测试用）：
+
+```bash
+cosmic-meta-osd --trigger-ripple cpu
+cosmic-meta-osd --trigger-ripple temperature --ripple-amplitude 1.2
+```
+
+也支持直接写入前端在 runtime 目录创建的 `ripple.sock`（权限 `0600`）：
+
+```bash
+printf 'cpu\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
+printf '{"widget":"cpu","amplitude":1.0}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
+```
+
+支持 `cpu`、`memory`/`mem`、`temperature`/`temp`、`battery`/`bat`、`network`/`net`、`volume`/`vol`；会使用该 widget 配置的颜色和波纹参数。
 
 ### `widgets.system`
 
@@ -321,6 +336,7 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/cosmic-meta-osd/cava
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`）
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`：前端监听的手动波纹触发通道（纯文本组件名或 JSON `{"widget":"cpu","amplitude":1.0}`）
 
 可用 `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

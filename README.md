@@ -161,9 +161,8 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | --- | --- | --- |
 | `enabled` | `false` | Enable the floating bar (enabled in the example config) |
 | `hide_on_fullscreen` | `false` | Hide while a fullscreen window is active; visible by default, opt-in here |
-| `margin_top` | `0` | Distance from the top edge in logical pixels; `0` is flush with the top |
-| `margin_left` / `margin_right` | `0` / `0` | Distance of left/right content boxes from the screen edges |
-| `bleed_top` / `bleed_left` / `bleed_right` | `5` / `6` / `6` | Logical pixels the island background/border/ripple extends off-screen and gets clipped by the edge; widgets and text stay inside the on-screen content box |
+| `margin_top` | `0` | Logical distance of the whole island from the top edge; may be negative, translating the island and its text together and letting the screen edge clip it without changing its rounded shape |
+| `margin_left` / `margin_right` | `0` / `0` | Logical distance of the left/right islands from the screen edges; may be negative to move the whole island and its text slightly off-screen without changing its shape |
 | `padding_x` / `padding_y` | `8` / `4` | Inner padding of each island |
 | `gap` | `10` | Gap between widgets inside one island |
 | `radius` | `14` | Island corner radius |
@@ -211,6 +210,22 @@ Bar widgets are configured under `widgets.<name>` in the same table as OSD widge
 - `volume`: `prefix`/`suffix`, `muted_label`, `unavailable_label`, `font_size`, `text_color`.
 - `battery` / `temperature` / `cpu` / `memory`: `prefix`/`suffix`, `min`/`max`, `decimals`, `font_size`, `text_color`.
 - Each changing widget may define a `ripple` object: `enabled`, `color_low`, `color_high`, `delta`, `high`, `low`, `cooldown_ms`, `rate_threshold`, `speed_scale`, `wavelength_scale`, `decay_scale`. Default colors are network blue, volume purple, battery green, temperature orange, CPU cyan and memory violet; overlapping ripples are additively blended.
+
+Trigger a widget ripple manually for testing:
+
+```bash
+cosmic-meta-osd --trigger-ripple cpu
+cosmic-meta-osd --trigger-ripple temperature --ripple-amplitude 1.2
+```
+
+The frontend also listens on `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock` (mode `0600`):
+
+```bash
+printf 'cpu\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
+printf '{"widget":"cpu","amplitude":1.0}\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock
+```
+
+Accepted names: `cpu`, `memory`/`mem`, `temperature`/`temp`, `battery`/`bat`, `network`/`net`, `volume`/`vol`; the widget's configured colors and ripple parameters are used.
 
 ### `widgets.system`
 
@@ -321,6 +336,7 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/icons/icon-*.png`: pre-rendered icons
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
 - `$XDG_RUNTIME_DIR/cosmic-meta-osd/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`, `activate_workspace`, `set_interests`)
+- `$XDG_RUNTIME_DIR/cosmic-meta-osd/ripple.sock`: frontend manual ripple trigger socket (plain widget name or JSON `{"widget":"cpu","amplitude":1.0}`)
 
 Override the runtime directory with `COSMIC_META_OSD_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 

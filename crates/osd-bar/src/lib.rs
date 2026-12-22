@@ -107,6 +107,57 @@ impl BarModel {
         self.ripple.clear();
     }
 
+    /// Manually emit a ripple for a configured bar widget (used by the ripple socket / CLI).
+    pub fn trigger_ripple(
+        &mut self,
+        cfg: &OsdConfig,
+        name: &str,
+        now_ms: i64,
+        amplitude: f32,
+    ) -> bool {
+        let lower = name.trim().to_ascii_lowercase();
+        let name: &str = match lower.as_str() {
+            "temp" => "temperature",
+            "mem" | "ram" => "memory",
+            "bat" => "battery",
+            "net" | "wifi" => "network",
+            "vol" => "volume",
+            other => other,
+        };
+        if !matches!(
+            name,
+            "cpu" | "memory" | "temperature" | "battery" | "network" | "volume"
+        ) {
+            return false;
+        }
+        let Some(&x) = self.positions.get(name) else {
+            return false;
+        };
+        let wcfg = widget_config(cfg, name).cloned().unwrap_or(Value::Null);
+        let rcfg = wcfg.get("ripple").cloned().unwrap_or(Value::Null);
+        let rc = Some(&rcfg);
+        if !val_bool(rc, "enabled", true) {
+            return false;
+        }
+        let (def_low, def_high) = default_colors(name);
+        let low = rcfg
+            .get("color_low")
+            .and_then(|v| v.as_str())
+            .and_then(parse_color)
+            .unwrap_or(def_low);
+        let high = rcfg
+            .get("color_high")
+            .and_then(|v| v.as_str())
+            .and_then(parse_color)
+            .unwrap_or(def_high);
+        let mut src = RippleSource::new(x, now_ms, low, high, amplitude.clamp(0.05, 2.0));
+        src.speed_scale = val_f32(rc, "speed_scale", 1.0).clamp(0.2, 4.0);
+        src.wavelength_scale = val_f32(rc, "wavelength_scale", 1.0).clamp(0.2, 4.0);
+        src.decay_scale = val_f32(rc, "decay_scale", 1.0).clamp(0.2, 4.0);
+        self.ripple.push(src);
+        true
+    }
+
     pub fn ripple_count(&self) -> usize {
         self.ripple.len()
     }
@@ -393,24 +444,11 @@ impl BarModel {
             return;
         };
         let spad = cfg.px(cfg.bar.shadow_pad);
-        let bleed_top = cfg.px(cfg.bar.bleed_top);
-        let bleed_left = cfg.px(cfg.bar.bleed_left);
-        let bleed_right = cfg.px(cfg.bar.bleed_right);
-        // Content box (where widgets/text live).
         let bx = body_x;
         let by = body_y;
-        let body_w = layout.body_w;
-        let body_h = layout.body_h;
-        // Visual island/pill box, extended off-screen on the requested edges;
-        // widgets stay inside the on-screen content box.
-        let (px, pw) = match side {
-            0 => (bx - bleed_left, body_w + bleed_left),
-            2 => (bx, body_w + bleed_right),
-            _ => (bx, body_w),
-        };
-        let py = by - bleed_top;
-        let ph = body_h + bleed_top;
-        let radius = cfg.px(cfg.bar.radius).min(pw / 2.0).min(ph / 2.0);
+        let bw = layout.body_w;
+        let bh = layout.body_h;
+        let radius = cfg.px(cfg.bar.radius).min(bw / 2.0).min(bh / 2.0);
         if cfg.bar.shadow && cfg.bar.shadow_opacity > 0.0 && spad > 0.5 {
             let steps = spad.ceil().max(1.0) as i32;
             for i in (0..steps).rev() {
@@ -418,28 +456,27 @@ impl BarModel {
                 let t = 1.0 - (i as f32 / steps as f32);
                 let alpha = cfg.bar.shadow_opacity * 0.16 * t;
                 canvas.fill_round_rect(
-                    px - grow,
-                    py - grow + 1.5,
-                    pw + 2.0 * grow,
-                    ph + 2.0 * grow,
-                    (radius + grow).min((pw + 2.0 * grow) / 2.0).min((ph + 2.0 * grow) / 2.0),
+                    bx - grow,
+                    by - grow + 1.5,
+                    bw + 2.0 * grow,
+                    bh + 2.0 * grow,
+                    (radius + grow).min((bw + 2.0 * grow) / 2.0).min((bh + 2.0 * grow) / 2.0),
                     Rgba::new(0.0, 0.0, 0.0, alpha),
                 );
             }
         }
         let bg = cfg.bar.background.with_alpha(cfg.bar.background.a * cfg.bar.opacity);
-        canvas.fill_round_rect(px, py, pw, ph, radius, bg);
+        canvas.fill_round_rect(bx, by, bw, bh, radius, bg);
         if !self.ripple.is_empty() {
-            let global_px = global_body_x + (px - body_x);
             self.ripple.draw_island(
                 canvas,
                 &cfg.bar.ripple,
-                px,
-                py,
-                pw,
-                ph,
+                bx,
+                by,
+                bw,
+                bh,
                 radius,
-                global_px,
+                global_body_x,
                 now_ms,
                 cfg.bar.opacity,
             );
@@ -447,10 +484,10 @@ impl BarModel {
         let border_w = cfg.px(cfg.bar.border_width);
         if border_w > 0.0 {
             canvas.stroke_round_rect(
-                px + border_w / 2.0,
-                py + border_w / 2.0,
-                (pw - border_w).max(1.0),
-                (ph - border_w).max(1.0),
+                bx + border_w / 2.0,
+                by + border_w / 2.0,
+                (bw - border_w).max(1.0),
+                (bh - border_w).max(1.0),
                 (radius - border_w / 2.0).max(0.0),
                 cfg.bar.border.with_alpha(cfg.bar.border.a * cfg.bar.opacity),
                 border_w,
