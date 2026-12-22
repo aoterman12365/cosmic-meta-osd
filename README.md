@@ -68,7 +68,7 @@ cosmic-meta-osd (this repository, Rust workspace)
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
 - 🪟 **Floating top bar**: three independent `overlay` layer-shell islands (left/center/right) plus a transparent center click hotspot; flush to the top edge by default (`margin_top=0`) without reserving window space; island slots, content, background opacity and shadow are configurable
-- 🌊 **Ripple cues**: temperature/CPU/memory/battery/network/volume changes emit a translucent gradient wave from the widget, decaying in time and space while wavelengths stretch and peaks fall; different widget colors add together and are clipped to the floating islands only
+- 🌊 **Ripple cues**: temperature/CPU/memory/battery/network/volume changes emit a top-down 2D water-surface ripple from the widget, spreading and decaying in time and space while wavelengths stretch; wave height maps continuously to visible-light wavelength for a flowing iridescent gradient, with phase-shifted overlapping ripples clipped to the floating islands only
 - 🧩 **Plugin layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; OSD built-ins: `system`, `separator`, `workspaces`, `media`; bar built-ins: `clock`, `network`, `volume`, `battery`, `temperature`, `cpu`, `memory`
 - ⚡ **Hot reload**: `config.json` reloads within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json`
 - 🛡 **Stale protection**: OSD automatically hides if backend `updated_ms` is older than 3 seconds
@@ -180,7 +180,7 @@ The floating top bar shares the config file and process with the OSD. When enabl
 | Field | Default | Description |
 | --- | --- | --- |
 | `enabled` | `true` | Enable ripple effects |
-| `max_height` | `15` | Maximum ripple height in logical pixels |
+| `max_height` | `15` | Ripple height/intensity scale (default 15, higher is more visible, range 0–64) |
 | `speed` | `185` | Wavefront speed in logical pixels/second |
 | `initial_wavelength` | `34` | Initial wavelength |
 | `wavelength_time_growth` | `0.70` | Wavelength stretch factor per second |

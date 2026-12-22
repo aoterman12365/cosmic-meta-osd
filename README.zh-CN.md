@@ -68,7 +68,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
 - 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；默认紧贴上边缘（`margin_top=0`），不占窗口空间；左/中/右位置、显示项、背景透明度、阴影均可配置
-- 🌊 **波纹提示**：温度/CPU/内存/电池/网络/音量变化时从对应 widget 发出半透明渐变波纹，随时间与空间衰减、波长逐渐拉长、振幅逐渐降低；不同组件颜色叠加；只在浮动块内显示
+- 🌊 **波纹提示**：温度/CPU/内存/电池/网络/音量变化时从对应 widget 发出俯视二维水面波纹：波面随时间与空间扩散、衰减，波长逐渐拉长；波高连续映射到可见光波长形成流动的虹彩渐变，不同组件的波纹相位不同并叠加；只在浮动块内显示
 - 🧩 **插件化布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`，bar 内置 `clock`、`network`、`volume`、`battery`、`temperature`、`cpu`、`memory`
 - ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json`
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
@@ -180,7 +180,7 @@ cargo run -- --preview /tmp/osd.png
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 是否启用波纹 |
-| `max_height` | `15` | 波纹最高高度（逻辑像素） |
+| `max_height` | `15` | 波纹强度/高度尺度（默认 15，越大越明显，允许 0–64） |
 | `speed` | `185` | 波前扩散速度（逻辑像素/秒） |
 | `initial_wavelength` | `34` | 初始波长 |
 | `wavelength_time_growth` | `0.70` | 波长随时间拉长系数（每秒） |

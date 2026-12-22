@@ -11,6 +11,7 @@ pub struct RippleSource {
     pub wavelength_scale: f32,
     pub speed_scale: f32,
     pub decay_scale: f32,
+    hue_offset: f32,
 }
 
 impl RippleSource {
@@ -24,46 +25,69 @@ impl RippleSource {
             wavelength_scale: 1.0,
             speed_scale: 1.0,
             decay_scale: 1.0,
+            hue_offset: rgb_to_hue(color_low),
         }
     }
 
-    /// Return the normalized wave height (0..1) at global x and time.
-    fn height(&self, x: f32, now_ms: i64, cfg: &BarRippleConfig) -> f32 {
+    /// Top-down 2D radial wave sample at global screen coordinates (gx, gy).
+    /// Returns (envelope_amplitude, signed_surface_height in -1..1).
+    fn sample(&self, gx: f32, gy: f32, cy: f32, now_ms: i64, cfg: &BarRippleConfig) -> (f32, f32) {
         let tau_ms = now_ms - self.t0_ms;
         if tau_ms <= 0 || tau_ms as f32 > cfg.duration_ms {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let tau = tau_ms as f32 / 1000.0;
-        let r = (x - self.x0).abs();
+        let dx = gx - self.x0;
+        let dy = gy - cy;
+        let r = (dx * dx + dy * dy).sqrt();
         let front = cfg.speed * self.speed_scale * tau;
         if r > front {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let l0 = (cfg.initial_wavelength * self.wavelength_scale).max(0.5);
         let kt = cfg.wavelength_time_growth;
         let ks = cfg.wavelength_space_growth;
-        let phase = if ks > 1e-6 {
+        let mut phase = if ks > 1e-6 {
             let denom = (1.0 + kt * tau).max(0.001);
             let ratio = (denom + ks * r) / denom;
             (std::f32::consts::TAU / (l0 * ks)) * ratio.ln()
         } else {
             std::f32::consts::TAU * r / (l0 * (1.0 + kt * tau).max(0.001))
         };
+        // Slow cross-flow distortion keeps the caustic bands drifting organically
+        // instead of looking like a static cross-section profile.
+        phase += 0.42 * (0.052 * gx + 0.105 * gy + tau * 1.45).sin()
+            + 0.22 * (0.031 * gx - 0.081 * gy - tau * 1.05).sin();
         let lambda = l0 * (1.0 + kt * tau + ks * r);
-        let edge = ((front - r) / (lambda * 0.45).max(1.0)).clamp(0.0, 1.0);
+        let edge = ((front - r) / (lambda * 0.55).max(1.0)).clamp(0.0, 1.0);
         let fade_in = (tau_ms as f32 / 35.0).clamp(0.0, 1.0);
-        let end_fade = ((cfg.duration_ms - tau_ms as f32) / 240.0).clamp(0.0, 1.0);
+        let end_fade = ((cfg.duration_ms - tau_ms as f32) / 260.0).clamp(0.0, 1.0);
+        let height_gain = (cfg.max_height / 15.0).clamp(0.25, 2.0);
         let amp = self.amplitude
+            * height_gain
             * (-tau / (cfg.decay_ms / 1000.0 * self.decay_scale).max(0.01)).exp()
             * (-r / cfg.space_decay.max(1.0)).exp()
             * edge
             * fade_in
             * end_fade;
         if amp <= 0.0015 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        let s = 0.5 + 0.5 * phase.sin();
-        (amp * s).clamp(0.0, 1.0)
+        (amp, phase.sin())
+    }
+
+    fn light_color(&self, height: f32) -> (f32, f32, f32) {
+        // Height -> continuous visible-light wavelength (violet -> red),
+        // phase-shifted per widget so overlapping ripples remain distinguishable.
+        let t = (0.5 + 0.5 * height + self.hue_offset).rem_euclid(1.0);
+        let (mut r, mut g, mut b) = wavelength_rgb(410.0 + 280.0 * t);
+        // Blend a little of the widget's configured highlight tint so each
+        // component still has its own character.
+        let tint = 0.18;
+        r = r * (1.0 - tint) + self.color_high.r * tint;
+        g = g * (1.0 - tint) + self.color_high.g * tint;
+        b = b * (1.0 - tint) + self.color_high.b * tint;
+        (r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0))
     }
 }
 
@@ -101,9 +125,9 @@ impl RippleField {
             .retain(|s| now_ms - s.t0_ms <= cfg.duration_ms as i64 + 20);
     }
 
-    /// Draw the ripple field clipped to one rounded island body.
-    /// Coordinates are in the island surface's logical space. `global_body_x`
-    /// is the island body's global screen x so waves propagate across islands.
+    /// Draw the top-down ripple height field clipped to one rounded island.
+    /// Coordinates are in the island surface's logical space; `global_body_x`
+    /// maps local pixels to global screen x so waves continue across islands.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_island(
         &self,
@@ -122,6 +146,7 @@ impl RippleField {
             return;
         }
         let scale = canvas.scale;
+        let step = scale.round().max(1.0) as i32;
         let pw = canvas.pixmap.width() as i32;
         let ph = canvas.pixmap.height() as i32;
         let x0 = (body_x * scale).round() as i32;
@@ -132,100 +157,164 @@ impl RippleField {
             return;
         }
         let r_px = radius * scale;
-        let max_h_logical = cfg.max_height;
-        if max_h_logical <= 0.2 {
-            return;
-        }
-        let max_band_px = ((max_h_logical * scale).ceil() as i32 + 1).min(h_px);
-        let bottom_px = y0 + h_px;
         let src_scale = (cfg.opacity * opacity_mul).clamp(0.0, 1.0);
         if src_scale <= 0.0 {
             return;
         }
+        let cy_screen = body_y + body_h * 0.5;
+        let x_start = x0.max(0);
+        let x_end = (x0 + w_px).min(pw);
+        let y_start = y0.max(0);
+        let y_end = (y0 + h_px).min(ph);
+        if x_start >= x_end || y_start >= y_end {
+            return;
+        }
         let data = canvas.pixmap.data_mut();
-        for s in &self.sources {
-            let tau_ms = now_ms - s.t0_ms;
-            if tau_ms <= 0 || tau_ms as f32 > cfg.duration_ms {
-                continue;
-            }
-            // Quick reject horizontally based on maximum reach.
-            let tau = tau_ms as f32 / 1000.0;
-            let front = cfg.speed * s.speed_scale * tau;
-            let gx_min = global_body_x;
-            let gx_max = global_body_x + body_w;
-            if s.x0 + front < gx_min || s.x0 - front > gx_max {
-                continue;
-            }
-            for px in x0.max(0)..(x0 + w_px).min(pw) {
-                let lx = (px as f32 + 0.5) / scale;
+        for py in (y_start..y_end).step_by(step as usize) {
+            let gy = (py as f32 + step as f32 * 0.5) / scale;
+            for px in (x_start..x_end).step_by(step as usize) {
+                let lx = (px as f32 + step as f32 * 0.5) / scale;
                 let gx = global_body_x + (lx - body_x);
-                let h_norm = s.height(gx, now_ms, cfg);
-                if h_norm <= 0.0 {
+                let mut energy = 0.0f32;
+                let mut abs_acc = 0.0f32;
+                let mut cr = 0.0f32;
+                let mut cg = 0.0f32;
+                let mut cb = 0.0f32;
+                for s in &self.sources {
+                    let (amp, h) = s.sample(gx, gy, cy_screen, now_ms, cfg);
+                    if amp <= 0.0 {
+                        continue;
+                    }
+                    let (r, g, b) = s.light_color(h);
+                    let w = amp;
+                    energy += w;
+                    abs_acc += w * h.abs();
+                    cr += r * w;
+                    cg += g * w;
+                    cb += b * w;
+                }
+                if energy <= 0.0005 {
                     continue;
                 }
-                let height_px = h_norm * max_h_logical * scale;
-                if height_px < 0.25 {
+                let inv = 1.0 / energy;
+                let ridge = (abs_acc * inv).clamp(0.0, 1.0);
+                let en = energy.clamp(0.0, 1.25);
+                let color_boost = 0.65 + 0.35 * ridge;
+                let mut sr = (cr * inv) * color_boost;
+                let mut sg = (cg * inv) * color_boost;
+                let mut sb = (cb * inv) * color_boost;
+                // Translucent water body: visible across the envelope, brighter on crests.
+                let base_alpha = src_scale * (0.22 + 0.78 * en.min(1.0)) * (0.55 + 0.45 * ridge);
+                if base_alpha <= 0.001 {
                     continue;
                 }
-                let py_top = (bottom_px as f32 - height_px).floor() as i32;
-                let py_start = py_top.max((bottom_px - max_band_px).max(y0));
-                let py_end = bottom_px.min(y0 + h_px).min(ph);
-                for py in py_start.max(0)..py_end {
-                    let yc = py as f32 + 0.5;
-                    let dist_bottom_px = bottom_px as f32 - yc;
-                    if dist_bottom_px <= 0.0 {
+                for oy in 0..step {
+                    let fy = py + oy;
+                    if fy < y0 || fy >= y0 + h_px || fy >= ph {
                         continue;
                     }
-                    let top_cov = (height_px - dist_bottom_px + 1.0).clamp(0.0, 1.0);
-                    if top_cov <= 0.0 {
-                        continue;
+                    for ox in 0..step {
+                        let fx = px + ox;
+                        if fx < x0 || fx >= x0 + w_px || fx >= pw {
+                            continue;
+                        }
+                        let clip = rounded_rect_coverage(
+                            fx as f32 + 0.5,
+                            fy as f32 + 0.5,
+                            x0 as f32,
+                            y0 as f32,
+                            w_px as f32,
+                            h_px as f32,
+                            r_px,
+                        );
+                        let alpha = base_alpha * clip;
+                        if alpha <= 0.0005 {
+                            continue;
+                        }
+                        let idx = ((fy as u32 * pw as u32) + fx as u32) as usize * 4;
+                        if idx + 3 >= data.len() {
+                            continue;
+                        }
+                        let da = data[idx + 3] as f32 / 255.0;
+                        let dr = data[idx] as f32 / 255.0;
+                        let dg = data[idx + 1] as f32 / 255.0;
+                        let db = data[idx + 2] as f32 / 255.0;
+                        let na = (da + alpha * (1.0 - da * 0.3)).clamp(0.0, 1.0);
+                        sr = sr.min(1.0);
+                        sg = sg.min(1.0);
+                        sb = sb.min(1.0);
+                        let nr = (dr + sr * alpha).min(na);
+                        let ng = (dg + sg * alpha).min(na);
+                        let nb = (db + sb * alpha).min(na);
+                        data[idx] = (nr * 255.0).round().clamp(0.0, 255.0) as u8;
+                        data[idx + 1] = (ng * 255.0).round().clamp(0.0, 255.0) as u8;
+                        data[idx + 2] = (nb * 255.0).round().clamp(0.0, 255.0) as u8;
+                        data[idx + 3] = (na * 255.0).round().clamp(0.0, 255.0) as u8;
                     }
-                    let clip = rounded_rect_coverage(
-                        px as f32 + 0.5,
-                        py as f32 + 0.5,
-                        x0 as f32,
-                        y0 as f32,
-                        w_px as f32,
-                        h_px as f32,
-                        r_px,
-                    );
-                    let cov = top_cov * clip;
-                    if cov <= 0.0 {
-                        continue;
-                    }
-                    let d_logical = dist_bottom_px / scale;
-                    let v = (d_logical / max_h_logical).clamp(0.0, 1.0);
-                    let mix = (h_norm * 0.78 + v * 0.32).clamp(0.0, 1.0);
-                    let cr = s.color_low.r + (s.color_high.r - s.color_low.r) * mix;
-                    let cg = s.color_low.g + (s.color_high.g - s.color_low.g) * mix;
-                    let cb = s.color_low.b + (s.color_high.b - s.color_low.b) * mix;
-                    let alpha = src_scale
-                        * (0.28 + 0.72 * h_norm)
-                        * (0.40 + 0.60 * v)
-                        * cov;
-                    if alpha <= 0.0005 {
-                        continue;
-                    }
-                    let idx = ((py as u32 * pw as u32) + px as u32) as usize * 4;
-                    if idx + 3 >= data.len() {
-                        continue;
-                    }
-                    let da = data[idx + 3] as f32 / 255.0;
-                    let dr = data[idx] as f32 / 255.0;
-                    let dg = data[idx + 1] as f32 / 255.0;
-                    let db = data[idx + 2] as f32 / 255.0;
-                    let na = (da + alpha * (1.0 - da * 0.35)).clamp(0.0, 1.0);
-                    let nr = (dr + cr * alpha).min(na);
-                    let ng = (dg + cg * alpha).min(na);
-                    let nb = (db + cb * alpha).min(na);
-                    data[idx] = (nr * 255.0).round().clamp(0.0, 255.0) as u8;
-                    data[idx + 1] = (ng * 255.0).round().clamp(0.0, 255.0) as u8;
-                    data[idx + 2] = (nb * 255.0).round().clamp(0.0, 255.0) as u8;
-                    data[idx + 3] = (na * 255.0).round().clamp(0.0, 255.0) as u8;
                 }
             }
         }
     }
+}
+
+fn rgb_to_hue(c: Rgba) -> f32 {
+    let r = c.r.clamp(0.0, 1.0);
+    let g = c.g.clamp(0.0, 1.0);
+    let b = c.b.clamp(0.0, 1.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    if d <= 1e-5 {
+        return 0.0;
+    }
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h / 6.0).rem_euclid(1.0)
+}
+
+/// Smooth visible-spectrum RGB approximation (wavelength in nm).
+fn wavelength_rgb(nm: f32) -> (f32, f32, f32) {
+    let nm = nm.clamp(380.0, 750.0);
+    let (mut r, mut g, mut b) = (0.0f32, 0.0f32, 0.0f32);
+    if nm < 440.0 {
+        r = (440.0 - nm) / 60.0;
+        b = 1.0;
+    } else if nm < 490.0 {
+        g = (nm - 440.0) / 50.0;
+        b = 1.0;
+    } else if nm < 510.0 {
+        g = 1.0;
+        b = (510.0 - nm) / 20.0;
+    } else if nm < 580.0 {
+        r = (nm - 510.0) / 70.0;
+        g = 1.0;
+    } else if nm < 645.0 {
+        r = 1.0;
+        g = (645.0 - nm) / 65.0;
+    } else {
+        r = 1.0;
+        g = 0.0;
+    }
+    // Soften extreme edges and mix a touch of white for a translucent-water look.
+    let edge = if nm < 420.0 {
+        (nm - 380.0) / 40.0
+    } else if nm > 700.0 {
+        (750.0 - nm) / 50.0
+    } else {
+        1.0
+    };
+    let (r, g, b) = (r * edge, g * edge, b * edge);
+    let mix = 0.12;
+    (
+        (r * (1.0 - mix) + mix).clamp(0.0, 1.0),
+        (g * (1.0 - mix) + mix).clamp(0.0, 1.0),
+        (b * (1.0 - mix) + mix).clamp(0.0, 1.0),
+    )
 }
 
 fn rounded_rect_coverage(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
