@@ -217,6 +217,7 @@ pub struct BarConfig {
     pub shadow_opacity: f32,
     pub inner_shadow_height: f32,
     pub inner_shadow_opacity: f32,
+    pub shadow_offset_y: f32,
     pub background: Rgba,
     pub border: Rgba,
     pub click_radius: f32,
@@ -249,6 +250,7 @@ impl Default for BarConfig {
             shadow_opacity: 0.24,
             inner_shadow_height: 0.0,
             inner_shadow_opacity: 0.35,
+            shadow_offset_y: 2.0,
             background: Rgba::new(18.0 / 255.0, 19.0 / 255.0, 24.0 / 255.0, 0.58),
             border: Rgba::new(1.0, 1.0, 1.0, 0.10),
             click_radius: 11.0,
@@ -604,6 +606,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
         c.bar.shadow_opacity = val_f32(b, "shadow_opacity", c.bar.shadow_opacity);
         c.bar.inner_shadow_height = val_f32(b, "inner_shadow_height", c.bar.inner_shadow_height);
         c.bar.inner_shadow_opacity = val_f32(b, "inner_shadow_opacity", c.bar.inner_shadow_opacity);
+        c.bar.shadow_offset_y = val_f32(b, "shadow_offset_y", c.bar.shadow_offset_y);
         c.bar.click_radius = val_f32(b, "click_radius", c.bar.click_radius);
         c.bar.dot_opacity = val_f32(b, "dot_opacity", c.bar.dot_opacity);
         c.bar.font_size = val_f32(b, "font_size", c.bar.font_size);
@@ -688,6 +691,7 @@ pub fn parse_config(text: &str) -> OsdConfig {
     c.bar.shadow_opacity = c.bar.shadow_opacity.clamp(0.0, 1.0);
     c.bar.inner_shadow_height = c.bar.inner_shadow_height.clamp(0.0, 128.0);
     c.bar.inner_shadow_opacity = c.bar.inner_shadow_opacity.clamp(0.0, 1.0);
+    c.bar.shadow_offset_y = c.bar.shadow_offset_y.clamp(-64.0, 64.0);
     c.bar.click_radius = c.bar.click_radius.clamp(4.0, 64.0);
     c.bar.dot_opacity = c.bar.dot_opacity.clamp(0.0, 1.0);
     c.bar.font_size = c.bar.font_size.clamp(4.0, 48.0);

@@ -686,6 +686,7 @@ fn draw_island_base(
     let bg = cfg.bar.background;
     let bg_alpha = (bg.a * cfg.bar.opacity).clamp(0.0, 1.0);
     let shadow_alpha = if cfg.bar.shadow { cfg.bar.shadow_opacity.clamp(0.0, 1.0) } else { 0.0 };
+    let shadow_offset_y = cfg.bar.shadow_offset_y;
     let inner_h = cfg.px(cfg.bar.inner_shadow_height).max(0.0);
     let inner_alpha = cfg.bar.inner_shadow_opacity.clamp(0.0, 1.0);
     let spad = cfg.px(cfg.bar.shadow_pad).max(0.5);
@@ -698,7 +699,7 @@ fn draw_island_base(
         for px in 0..pw {
             let lx = (px as f32 + 0.5) / scale;
             let sd = sd_round_rect(lx, ly, bx, by, bw, bh, radius);
-            let sd_shadow = sd_round_rect(lx, ly - 2.0, bx, by, bw, bh, radius);
+            let sd_shadow = sd_round_rect(lx, ly - shadow_offset_y, bx, by, bw, bh, radius);
             let shadow = if shadow_alpha > 0.0 {
                 shadow_alpha * (1.0 - smoothstep01((sd_shadow / spad).clamp(0.0, 1.0)))
             } else { 0.0 };
