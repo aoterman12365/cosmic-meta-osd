@@ -199,6 +199,40 @@ impl TextEngine {
         }
     }
 
+    /// Actual glyph ink bounds in logical pixels: (width, height, off_x, off_y).
+    /// `off_y` is the glyph top offset relative to the requested draw y.
+    pub fn visual_bounds(
+        &mut self,
+        text: &str,
+        size: f32,
+        weight: u16,
+        family: &str,
+    ) -> Option<(f32, f32, f32, f32)> {
+        let key = DrawKey {
+            text: text.to_string(),
+            size_c: (size * 100.0).round().max(0.0) as u32,
+            weight,
+            family: family.to_string(),
+            max_width_c: None,
+            color: [255, 255, 255, 255],
+        };
+        if !self.draw_cache.contains_key(&key) {
+            let entry = self.render_text_pixmap(text, size, weight, family, [255, 255, 255, 255], None);
+            if self.draw_cache.len() > 512 {
+                self.draw_cache.clear();
+            }
+            self.draw_cache.insert(key.clone(), entry);
+        }
+        let entry = self.draw_cache.get(&key)?;
+        let pix = entry.pixmap.as_ref()?;
+        Some((
+            pix.width() as f32 / self.scale,
+            pix.height() as f32 / self.scale,
+            entry.off_x as f32 / self.scale,
+            entry.off_y as f32 / self.scale,
+        ))
+    }
+
     fn render_text_pixmap(
         &mut self,
         text: &str,

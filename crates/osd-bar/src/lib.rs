@@ -573,11 +573,18 @@ impl BarModel {
                 let _ = tw;
                 let mut color = e.color;
                 color.a *= open;
+                let y = if let Some((_vw, vh, _vx, vy)) =
+                    text.visual_bounds(&e.text, *size, e.weight, &e.font)
+                {
+                    center_y - vh * 0.5 - vy
+                } else {
+                    center_y - th * 0.5
+                };
                 text.draw(
                     canvas,
                     &e.text,
                     x,
-                    center_y - th * 0.5,
+                    y,
                     *size,
                     e.weight,
                     &e.font,
@@ -625,7 +632,13 @@ fn draw_item(
         "center" => rect.x + (rect.w - tw).max(0.0) * 0.5,
         _ => rect.x,
     };
-    let y = rect.y + (rect.h - th) / 2.0;
+    let y = if let Some((_vw, vh, _vx, vy)) =
+        text.visual_bounds(&it.text, size, it.weight, &it.font)
+    {
+        rect.y + (rect.h - vh) / 2.0 - vy
+    } else {
+        rect.y + (rect.h - th) / 2.0
+    };
     let mut color = it.color;
     color.a *= alpha;
     text.draw(canvas, &it.text, x, y, size, it.weight, &it.font, color, None);
