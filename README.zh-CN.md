@@ -210,7 +210,7 @@ OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对
 
 内置组件在 `widgets.<name>.alert` 中配置阈值：`cpu` / `memory` / `temperature` 支持 `high`、`delta`、`cooldown_ms`；`battery` 支持 `low`、`cooldown_ms`；`network` / `volume` 支持 `cooldown_ms`。过高时对应文字变红（持续状态）；突然升高或状态切换时触发一次中心灵动岛展开显示内容。
 
-bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表。默认只显示数值和单位，不显示名称前缀；`prefix` / `suffix` 可按需自定义：
+bar widget 配置放在 `widgets.<name>`，与 OSD widget 共用同一配置表。默认只显示数值和图标，不显示多余单位；任意 widget 可通过 `"anchor": "center"` 声明以灵动岛锚点（中心点击点）居中对齐，中心岛其他 widget 自动排在其左右；当前 `clock` 声明为 `"anchor": "center"`，因此时间和中心点击热区中心重合。
 
 ```json
 "widgets": {

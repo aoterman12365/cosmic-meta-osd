@@ -146,7 +146,8 @@
       ]
     },
     "clock": {
-      "format": "%H:%M"
+      "format": "%H:%M",
+      "anchor": "center"
     },
     "network": {
       "wifi_label": "WLAN",

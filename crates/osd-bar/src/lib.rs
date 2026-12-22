@@ -19,6 +19,8 @@ pub struct SideLayout {
     pub content_h: f32,
     pub body_w: f32,
     pub body_h: f32,
+    /// Pill left edge relative to the island's anchor point (center island anchor = click dot / anchor widget).
+    pub pill_left_offset: f32,
 }
 
 #[derive(Default)]
@@ -189,6 +191,63 @@ impl BarModel {
             }
             let body_w = (content_w + 2.0 * pad_x).ceil();
             let mut rects = Vec::new();
+            let mut pill_left_offset = -body_w * 0.5;
+            if side == SIDE_CENTER {
+                let anchor_idx = entries.iter().position(|(name, _)| {
+                    widget_config(cfg, name)
+                        .and_then(|v| v.get("anchor"))
+                        .and_then(|v| v.as_str())
+                        .map(|a| a.eq_ignore_ascii_case("center"))
+                        .unwrap_or(false)
+                });
+                if let Some(ai) = anchor_idx {
+                    let n = entries.len();
+                    let mut xpos = vec![0.0f32; n];
+                    let aw = entries[ai].1.w;
+                    xpos[ai] = -aw * 0.5;
+                    let mut cursor = -aw * 0.5 - gap;
+                    for i in (0..ai).rev() {
+                        let w = entries[i].1.w;
+                        xpos[i] = cursor - w;
+                        cursor -= w + gap;
+                    }
+                    cursor = aw * 0.5 + gap;
+                    for i in (ai + 1)..n {
+                        let w = entries[i].1.w;
+                        xpos[i] = cursor;
+                        cursor += w + gap;
+                    }
+                    let min_x = (0..n).map(|i| xpos[i]).fold(f32::INFINITY, f32::min);
+                    let max_x = (0..n)
+                        .map(|i| xpos[i] + entries[i].1.w)
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    let pill_left = min_x - pad_x;
+                    let pill_right = max_x + pad_x;
+                    let aw_total = (pill_right - pill_left).ceil();
+                    for (i, (name, sz)) in entries.iter().enumerate() {
+                        rects.push((
+                            name.clone(),
+                            Rect::new(
+                                xpos[i] - pill_left,
+                                pad_y + (max_h - sz.h) / 2.0,
+                                sz.w,
+                                sz.h,
+                            ),
+                        ));
+                    }
+                    let mut sl = SideLayout {
+                        widgets: rects,
+                        content_w,
+                        content_h: max_h,
+                        body_w: aw_total,
+                        body_h,
+                        pill_left_offset: pill_left,
+                    };
+                    sl.pill_left_offset = pill_left;
+                    self.layouts[side] = Some(sl);
+                    continue;
+                }
+            }
             let mut x = pad_x;
             for (name, sz) in &entries {
                 rects.push((
@@ -197,28 +256,33 @@ impl BarModel {
                 ));
                 x += sz.w + gap;
             }
+            if side != SIDE_CENTER {
+                pill_left_offset = 0.0;
+            }
             self.layouts[side] = Some(SideLayout {
                 widgets: rects,
                 content_w,
                 content_h: max_h,
                 body_w,
                 body_h,
+                pill_left_offset,
             });
         }
         let ca = &cfg.center_alert;
+        let (left_ext, right_ext) = self.layouts[SIDE_CENTER]
+            .as_ref()
+            .map(|l| (l.pill_left_offset, l.pill_left_offset + l.body_w))
+            .unwrap_or((0.0, 0.0));
         if ca.enabled {
-            let normal_center = self.layouts[SIDE_CENTER]
-                .as_ref()
-                .map(|l| l.body_w)
-                .unwrap_or(0.0);
-            self.center_span_w = normal_center.max(cfg.px(ca.max_width).ceil());
+            let max_half = (cfg.px(ca.max_width) * 0.5)
+                .max(left_ext.abs())
+                .max(right_ext.abs());
+            self.center_span_w = (max_half * 2.0).ceil();
             let expanded_h = (body_h * ca.scale + cfg.px(ca.height_extra)).max(body_h);
             self.center_extra_h = (expanded_h - body_h).max(0.0);
         } else {
-            self.center_span_w = self.layouts[SIDE_CENTER]
-                .as_ref()
-                .map(|l| l.body_w)
-                .unwrap_or(0.0);
+            let max_half = left_ext.abs().max(right_ext.abs());
+            self.center_span_w = (max_half * 2.0).ceil();
             self.center_extra_h = 0.0;
         }
     }
@@ -537,23 +601,28 @@ impl BarModel {
         }
         let base_font = cfg.px(cfg.bar.font_size);
         let alert_font_final = base_font * ca.scale;
-        let (pill_w, pill_h) = if let Some((t, _, o)) = &target_text {
+        let normal_left = layout.pill_left_offset;
+        let normal_right = normal_left + normal_w;
+        let (pill_left, pill_w, pill_h) = if let Some((t, _, o)) = &target_text {
             let (tw, _) = text.measure(t, alert_font_final, WEIGHT_SEMIBOLD, &cfg.font_family, None);
             let base_w = (tw + 2.0 * cfg.px(ca.padding_x)).max(normal_w + cfg.px(16.0));
             let target_w = (base_w * ca.scale)
                 .min(cfg.px(ca.max_width).max(normal_w + cfg.px(16.0)))
                 .max(normal_w);
             let target_h = (body_h * ca.scale + cfg.px(ca.height_extra)).max(body_h);
-            let normal_h = (body_h + extra_h - (target_h - body_h) - cfg.px(ca.height_extra)).max(0.0);
-            let _ = normal_h;
+            let target_left = -target_w * 0.5;
+            let target_right = target_w * 0.5;
+            let left = normal_left + (target_left - normal_left) * o;
+            let right = normal_right + (target_right - normal_right) * o;
             (
-                normal_w + (target_w - normal_w) * o,
+                left,
+                (right - left).max(1.0),
                 target_h - (target_h - body_h) * (1.0 - o),
             )
         } else {
-            (normal_w, body_h)
+            (normal_left, normal_w, body_h)
         };
-        let pill_x = center_x - pill_w * 0.5;
+        let pill_x = center_x + pill_left;
         let pill_y = center_y - pill_h * 0.5;
         let r = radius.min(pill_w / 2.0).min(pill_h / 2.0);
         draw_island_base(canvas, cfg, pill_x, pill_y, pill_w, pill_h, r);
@@ -590,8 +659,7 @@ impl BarModel {
             }
             return;
         }
-        let clock_w = layout.body_w.min(pill_w);
-        let origin_x = center_x - clock_w * 0.5;
+        let origin_x = center_x + normal_left;
         let origin_y = center_y - body_h * 0.5;
         let mut denv = DrawEnv {
             cfg,

@@ -210,7 +210,7 @@ The floating top bar shares the config file and process with the OSD. When enabl
 
 Built-in generators configure thresholds under `widgets.<name>.alert`: `cpu` / `memory` / `temperature` support `high`, `delta`, `cooldown_ms`; `battery` supports `low`, `cooldown_ms`; `network` / `volume` support `cooldown_ms`. Too-high values turn the item text red (persistent state); sudden rises/state changes trigger the center-island expansion.
 
-Bar widgets are configured under `widgets.<name>` in the same table as OSD widgets. Values are shown without name prefixes by default; customize `prefix` / `suffix` as needed:
+Bar widgets are configured under `widgets.<name>` in the same table as OSD widgets. By default values are shown with icons and no extra units. Any widget can declare `"anchor": "center"` to pin its center to the island anchor (the clickable dot); other center widgets are laid out left/right of it. The current `clock` declares `"anchor": "center"`, so the time and center click hotspot share the same center.
 
 ```json
 "widgets": {
