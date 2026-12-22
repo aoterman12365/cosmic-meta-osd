@@ -35,6 +35,7 @@ cosmic-meta-osd-daemon（后端）
 cosmic-meta-osd（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
   ├── crates/widget-system        OSD 左侧圆角正方形系统指标 widget（进度条 + 居中数值）
+  ├── crates/widget-tray          系统托盘图标网格（每列 4 个，读取后端 tray.json）
   ├── crates/workspace-empty      空工作区可点击占位窗口组件（适配 sway/Hyprland 等非动态工作区 WM）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
@@ -65,7 +66,7 @@ cosmic-meta-osd（本仓库，Rust workspace）
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
 - 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`）移动时带动整个 bar，左右浮动块用相对边缘的偏移定位，不占窗口空间；显示项来自后端 `bar-items.json`，外观（圆角、背景透明度、阴影、动画）在前端配置
 - ⚡ **中心灵动岛事件提示**：内容生成器在数值过高时把对应 item 颜色设为红色；在突然升高/状态变化时发送一次 beat 事件，中心灵动岛短时展开显示该组件内容和当前颜色（红/白），随后收回恢复时间；不含水波或 ECG 线
-- 🧩 **插件化 OSD 布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`media`。顶栏内容由后端 `bar_content` 生成完整 `BarItem`
+- 🧩 **插件化 OSD 布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`tray`、`media`。顶栏内容由后端 `bar_content` 生成完整 `BarItem`
 - ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json` / `bar-items.json`
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
