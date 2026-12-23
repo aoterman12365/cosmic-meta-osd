@@ -24,6 +24,7 @@ pub struct LayoutNode {
     pub fit: Option<crate::spec::Fit>,
     pub value: Option<f32>,
     pub mask: Option<u64>,
+    pub values: Option<Vec<f32>>,
     pub children: Vec<LayoutNode>,
 }
 
@@ -116,6 +117,7 @@ fn measure_node(
         }
         NodeKind::Rectangle | NodeKind::Spacer => Size::new(pad.x(), pad.y()),
         NodeKind::Clock => Size::new(32.0 + pad.x(), 32.0 + pad.y()),
+        NodeKind::Levels => Size::new(pad.x(), pad.y()),
         NodeKind::Bar => Size::new(pad.x(), 6.0 + pad.y()),
         NodeKind::Dots => {
             let rows = props.rows.unwrap_or(3).max(1);
@@ -126,6 +128,27 @@ fn measure_node(
                 cols as f32 * d + (cols - 1) as f32 * gap + pad.x(),
                 rows as f32 * d + (rows - 1) as f32 * gap + pad.y(),
             )
+        }
+        NodeKind::Grid => {
+            let mut count = 0usize;
+            let mut max_w = 0.0f32;
+            let mut max_h = 0.0f32;
+            for child in &node.children {
+                if !is_visible(child, theme) {
+                    continue;
+                }
+                let s = measure_node(child, theme, assets, text);
+                max_w = max_w.max(s.w);
+                max_h = max_h.max(s.h);
+                count += 1;
+            }
+            let rows = props.rows.unwrap_or(4).max(1) as usize;
+            let cols = if count == 0 { 0 } else { count.div_ceil(rows) };
+            let used_rows = count.min(rows);
+            let spacing = props.spacing.unwrap_or(0.0).max(0.0);
+            let cw = cols as f32 * max_w + cols.saturating_sub(1) as f32 * spacing;
+            let ch = used_rows as f32 * max_h + used_rows.saturating_sub(1) as f32 * spacing;
+            Size::new(cw + pad.x(), ch + pad.y())
         }
         kind if kind.is_container() => {
             let mut sum_w = 0.0f32;
@@ -217,7 +240,27 @@ fn layout_node(
     );
 
     let mut children = Vec::new();
-    if node.kind.is_container() && visible {
+    if node.kind == NodeKind::Grid && visible {
+        let spacing = props.spacing.unwrap_or(0.0).max(0.0);
+        let mut entries: Vec<(&Node, Size)> = Vec::new();
+        for child in &node.children {
+            let cprops = child.resolved_props(theme);
+            if !cprops.visible.unwrap_or(true) {
+                continue;
+            }
+            entries.push((child, measure_node(child, theme, assets, text)));
+        }
+        let rows = props.rows.unwrap_or(4).max(1) as usize;
+        let cell_w = entries.iter().map(|(_, s)| s.w).fold(0.0f32, f32::max);
+        let cell_h = entries.iter().map(|(_, s)| s.h).fold(0.0f32, f32::max);
+        for (idx, (child, sz)) in entries.iter().enumerate() {
+            let col = idx / rows;
+            let row = idx % rows;
+            let cx = content.x + col as f32 * (cell_w + spacing);
+            let cy = content.y + row as f32 * (cell_h + spacing);
+            children.push(layout_node(child, cx, cy, *sz, theme, assets, text));
+        }
+    } else if node.kind.is_container() && visible {
         let spacing = props.spacing.unwrap_or(0.0).max(0.0);
         let mut entries: Vec<(&Node, Size, StyleProps)> = Vec::new();
         for child in &node.children {
@@ -296,6 +339,7 @@ fn layout_node(
         fit: node.fit,
         value: node.value,
         mask: node.mask,
+        values: node.values.clone(),
         children,
     }
 }

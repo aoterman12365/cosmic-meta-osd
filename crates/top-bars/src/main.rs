@@ -16,8 +16,22 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_l
 
 const NAMESPACE: &str = "meta-shell-top-bars";
 
+const DEFAULT_CONFIG: &str = r##"{
+  "gap": 4,
+  "margin_top": 0,
+  "track_opacity": 0.22,
+  "dot_radius": 3,
+  "dot_colors": ["#7aa2f7", "#b48eff", "#8ce99a", "#ffb86c", "#ff5f6d"],
+  "items": [
+    { "metric": "cpu", "length": 120, "width": 4, "color": "#7aa2f7", "low": 50, "high": 100 },
+    { "metric": "memory", "length": 120, "width": 4, "color": "#b48eff", "low": 50, "high": 100 },
+    { "metric": "battery", "length": 120, "width": 4, "color": "#8ce99a", "low": 0, "high": 100 },
+    { "metric": "temperature", "length": 120, "width": 4, "color": "#ffb86c", "low": 50, "high": 90 }
+  ]
+}"##;
+
 #[derive(Deserialize, Clone)]
-struct RawFile {
+struct RawConfig {
     #[serde(default = "default_gap")]
     gap: f32,
     #[serde(default = "default_margin_top")]
@@ -33,20 +47,24 @@ struct RawFile {
 }
 
 fn default_gap() -> f32 { 4.0 }
-fn default_margin_top() -> f32 { 4.0 }
+fn default_margin_top() -> f32 { 0.0 }
 fn default_track_opacity() -> f32 { 0.22 }
 fn default_dot_radius() -> f32 { 3.0 }
 
 #[derive(Deserialize, Clone)]
 struct RawItem {
+    metric: String,
+    #[serde(default = "default_enabled")]
+    enabled: bool,
     length: f32,
     width: f32,
     #[serde(default = "default_color")]
     color: String,
-    #[serde(default)]
-    progress: f32,
+    low: Option<f32>,
+    high: Option<f32>,
 }
 
+fn default_enabled() -> bool { true }
 fn default_color() -> String { "#ffffff".into() }
 
 struct BarItem {
@@ -65,23 +83,54 @@ struct Bars {
     items: Vec<BarItem>,
 }
 
+fn normalize_metric(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cpu" => "cpu",
+        "memory" | "mem" | "ram" => "memory",
+        "battery" | "bat" => "battery",
+        "temperature" | "temp" => "temperature",
+        _ => "unknown",
+    }
+}
+
+fn metric_value(data: &serde_json::Value, metric: &str) -> Option<f32> {
+    let m = data.get("metrics")?.get(metric)?;
+    if !m.get("available").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    m.get("value").and_then(|v| v.as_f64()).map(|v| v as f32)
+}
+
+fn remap_progress(value: f32, low: f32, high: f32) -> f32 {
+    if high <= low {
+        return if value >= high { 1.0 } else { 0.0 };
+    }
+    ((value - low) / (high - low)).clamp(0.0, 1.0)
+}
+
 impl Bars {
-    fn parse(text: &str) -> Option<Self> {
-        let root: serde_json::Value = serde_json::from_str(text).ok()?;
-        let raw_value = root.get("topbars").cloned().unwrap_or(root);
-        let raw: RawFile = serde_json::from_value(raw_value).ok()?;
+    fn parse(config_text: &str, data_text: Option<&str>) -> Option<Self> {
+        let raw: RawConfig = serde_json::from_str(config_text).ok()?;
+        let data: serde_json::Value = data_text
+            .and_then(|t| serde_json::from_str(t).ok())
+            .unwrap_or(serde_json::Value::Null);
         let items: Vec<BarItem> = raw
             .items
             .into_iter()
-            .filter(|it| it.length > 0.0 && it.width > 0.0)
-            .map(|it| {
+            .filter(|it| it.enabled && it.length > 0.0 && it.width > 0.0)
+            .filter_map(|it| {
+                let metric = normalize_metric(&it.metric);
+                let value = metric_value(&data, metric)?;
+                let default_low = if matches!(metric, "cpu" | "memory" | "temperature") { 50.0 } else { 0.0 };
+                let default_high = if metric == "temperature" { 90.0 } else { 100.0 };
+                let progress = remap_progress(value, it.low.unwrap_or(default_low), it.high.unwrap_or(default_high));
                 let color = parse_color(&it.color).unwrap_or(Rgba::new(1.0, 1.0, 1.0, 1.0));
-                BarItem {
+                Some(BarItem {
                     length: it.length.max(1.0),
                     width: it.width.max(1.0),
                     color,
-                    progress: it.progress.clamp(0.0, 1.0),
-                }
+                    progress,
+                })
             })
             .collect();
         if items.is_empty() {
@@ -147,8 +196,10 @@ struct App {
     margin_top: i32,
     buffers: Vec<ShmBuffer>,
     bars: Option<Bars>,
-    file_path: PathBuf,
-    file_stat: Option<(u64, i64, i64, i64)>,
+    config_path: PathBuf,
+    data_path: PathBuf,
+    config_stat: Option<(u64, i64, i64, i64)>,
+    data_stat: Option<(u64, i64, i64, i64)>,
     redraw_pending: bool,
 }
 
@@ -166,31 +217,34 @@ impl App {
         self.req_h = 0;
     }
 
-    fn file_stamp(&self) -> Option<(u64, i64, i64, i64)> {
-        let md = fs::metadata(&self.file_path).ok()?;
+    fn stamp(path: &PathBuf) -> Option<(u64, i64, i64, i64)> {
+        let md = fs::metadata(path).ok()?;
         Some((md.ino(), md.size() as i64, md.mtime(), md.mtime_nsec()))
     }
 
     fn reload_file(&mut self) -> bool {
-        let stamp = self.file_stamp();
-        if stamp == self.file_stat && stamp.is_some() {
+        let config_stamp = Self::stamp(&self.config_path);
+        let data_stamp = Self::stamp(&self.data_path);
+        if config_stamp == self.config_stat && data_stamp == self.data_stat {
             return false;
         }
-        self.file_stat = stamp;
-        let bars = fs::read_to_string(&self.file_path)
+        self.config_stat = config_stamp;
+        self.data_stat = data_stamp;
+        let config_text = fs::read_to_string(&self.config_path)
             .ok()
-            .and_then(|t| Bars::parse(&t));
+            .unwrap_or_else(|| DEFAULT_CONFIG.to_string());
+        let data_text = fs::read_to_string(&self.data_path).ok();
+        let bars = Bars::parse(&config_text, data_text.as_deref());
         if bars.is_some() {
             self.bars = bars;
             self.destroy_surface();
             self.redraw_pending = true;
-            true
         } else {
             self.bars = None;
             self.destroy_surface();
             self.redraw_pending = false;
-            true
         }
+        true
     }
 
     fn ensure_surface(&mut self, qh: &QueueHandle<Self>, w: u32, h: u32, margin_top: i32) {
@@ -439,7 +493,18 @@ delegate_noop!(App: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
 
 fn main() {
     let paths = RuntimePaths::from_env();
-    let file_path = std::env::var("META_SHELL_TOP_BARS_FILE")
+    let config_path = std::env::var("META_SHELL_TOP_BARS_CONFIG")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            paths
+                .config_path
+                .parent()
+                .map(|p| p.join("top-bars.json"))
+                .unwrap_or_else(|| PathBuf::from("top-bars.json"))
+        });
+    let data_path = std::env::var("META_SHELL_TOP_BARS_DATA")
         .ok()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
@@ -485,12 +550,18 @@ fn main() {
         margin_top: 0,
         buffers: Vec::new(),
         bars: None,
-        file_path,
-        file_stat: None,
+        config_path,
+        data_path,
+        config_stat: None,
+        data_stat: None,
         redraw_pending: true,
     };
     app.reload_file();
-    app.log(&format!("file={}", app.file_path.display()));
+    app.log(&format!(
+        "config={} data={}",
+        app.config_path.display(),
+        app.data_path.display()
+    ));
     loop {
         if app.closed {
             app.destroy_surface();

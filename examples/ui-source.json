@@ -18,46 +18,226 @@
     "system": {
       "type": "Panel",
       "layout": "column",
-      "visible": { "$bind": "system.osd.visible" },
-      "width": { "$bind": "system.osd.size" },
-      "height": { "$bind": "system.osd.size" },
-      "padding_x": { "$bind": "system.osd.padding" },
-      "padding_y": { "$bind": "system.osd.padding" },
-      "spacing": { "$bind": "system.osd.gap" },
-      "background": { "$bind": "system.osd.background" },
-      "radius": { "$bind": "system.osd.radius" },
-      "border_width": { "$bind": "system.osd.border_width" },
-      "border_color": { "$bind": "system.osd.border_color" },
-      "action": { "$bind": "system.osd.action" },
+      "width": 89.1,
+      "height": 89.1,
+      "padding_x": 6.075,
+      "padding_y": 6.075,
+      "spacing": 3.375,
+      "background": "rgba(255, 255, 255, 0.08)",
+      "radius": 17.55,
+      "border_width": 1.35,
+      "border_color": "rgba(255, 255, 255, 0.04)",
+      "action": {
+        "hide_osd": true,
+        "socket": "popup.sock",
+        "message": "control\n"
+      },
       "children": [
         {
-          "$repeat": { "source": { "$bind": "system.osd.rows" }, "as": "row" },
           "type": "Stack",
-          "width": { "$bind": "system.osd.inner" },
-          "height": { "$bind": "row.height" },
+          "width": 76.95,
+          "height": 16.70625,
           "align": "center",
           "justify": "center",
           "children": [
             {
               "type": "Bar",
-              "width": { "$bind": "system.osd.inner" },
-              "height": { "$bind": "row.height" },
-              "value": { "$bind": "row.value" },
-              "color": { "$bind": "system.osd.fill" },
-              "track_color": { "$bind": "system.osd.track" },
-              "radius": { "$bind": "row.radius" }
+              "width": 76.95,
+              "height": 16.70625,
+              "value": {
+                "$if": {
+                  "$bind": "system.metrics.battery.available"
+                },
+                "then": {
+                  "$bind": "system.metrics.battery.value"
+                },
+                "else": 0
+              },
+              "min": 0,
+              "max": 100,
+              "color": "rgba(161, 192, 235, 0.62)",
+              "track_color": "rgba(255, 255, 255, 0.10)",
+              "radius": 4.05
             },
             {
               "type": "Text",
-              "text": { "$bind": "row.text" },
-              "font_family": { "$bind": "system.osd.font_family" },
-              "font_size": { "$bind": "system.osd.font_px" },
+              "text": {
+                "$format": {
+                  "value": {
+                    "$bind": "system.metrics.battery.value"
+                  },
+                  "available": {
+                    "$bind": "system.metrics.battery.available"
+                  },
+                  "prefix": "B",
+                  "suffix": "%",
+                  "decimals": 0
+                }
+              },
+              "font_family": "Sans",
+              "font_size": 12.825,
               "font_weight": 600,
-              "color": { "$bind": "system.osd.text_color" },
+              "color": "rgba(255, 255, 255, 0.92)",
               "text_align": "center",
               "text_valign": "line",
-              "width": { "$bind": "system.osd.inner" },
-              "height": { "$bind": "row.height" }
+              "width": 76.95,
+              "height": 16.70625
+            }
+          ]
+        },
+        {
+          "type": "Stack",
+          "width": 76.95,
+          "height": 16.70625,
+          "align": "center",
+          "justify": "center",
+          "children": [
+            {
+              "type": "Bar",
+              "width": 76.95,
+              "height": 16.70625,
+              "value": {
+                "$if": {
+                  "$bind": "system.metrics.temperature.available"
+                },
+                "then": {
+                  "$bind": "system.metrics.temperature.value"
+                },
+                "else": 0
+              },
+              "min": 20,
+              "max": 100,
+              "color": "rgba(161, 192, 235, 0.62)",
+              "track_color": "rgba(255, 255, 255, 0.10)",
+              "radius": 4.05
+            },
+            {
+              "type": "Text",
+              "text": {
+                "$format": {
+                  "value": {
+                    "$bind": "system.metrics.temperature.value"
+                  },
+                  "available": {
+                    "$bind": "system.metrics.temperature.available"
+                  },
+                  "prefix": "T",
+                  "suffix": "°C",
+                  "decimals": 0
+                }
+              },
+              "font_family": "Sans",
+              "font_size": 12.825,
+              "font_weight": 600,
+              "color": "rgba(255, 255, 255, 0.92)",
+              "text_align": "center",
+              "text_valign": "line",
+              "width": 76.95,
+              "height": 16.70625
+            }
+          ]
+        },
+        {
+          "type": "Stack",
+          "width": 76.95,
+          "height": 16.70625,
+          "align": "center",
+          "justify": "center",
+          "children": [
+            {
+              "type": "Bar",
+              "width": 76.95,
+              "height": 16.70625,
+              "value": {
+                "$if": {
+                  "$bind": "system.metrics.cpu.available"
+                },
+                "then": {
+                  "$bind": "system.metrics.cpu.value"
+                },
+                "else": 0
+              },
+              "min": 0,
+              "max": 100,
+              "color": "rgba(161, 192, 235, 0.62)",
+              "track_color": "rgba(255, 255, 255, 0.10)",
+              "radius": 4.05
+            },
+            {
+              "type": "Text",
+              "text": {
+                "$format": {
+                  "value": {
+                    "$bind": "system.metrics.cpu.value"
+                  },
+                  "available": {
+                    "$bind": "system.metrics.cpu.available"
+                  },
+                  "prefix": "C",
+                  "suffix": "%",
+                  "decimals": 0
+                }
+              },
+              "font_family": "Sans",
+              "font_size": 12.825,
+              "font_weight": 600,
+              "color": "rgba(255, 255, 255, 0.92)",
+              "text_align": "center",
+              "text_valign": "line",
+              "width": 76.95,
+              "height": 16.70625
+            }
+          ]
+        },
+        {
+          "type": "Stack",
+          "width": 76.95,
+          "height": 16.70625,
+          "align": "center",
+          "justify": "center",
+          "children": [
+            {
+              "type": "Bar",
+              "width": 76.95,
+              "height": 16.70625,
+              "value": {
+                "$if": {
+                  "$bind": "system.metrics.memory.available"
+                },
+                "then": {
+                  "$bind": "system.metrics.memory.value"
+                },
+                "else": 0
+              },
+              "min": 0,
+              "max": 100,
+              "color": "rgba(161, 192, 235, 0.62)",
+              "track_color": "rgba(255, 255, 255, 0.10)",
+              "radius": 4.05
+            },
+            {
+              "type": "Text",
+              "text": {
+                "$format": {
+                  "value": {
+                    "$bind": "system.metrics.memory.value"
+                  },
+                  "available": {
+                    "$bind": "system.metrics.memory.available"
+                  },
+                  "prefix": "M",
+                  "suffix": "%",
+                  "decimals": 0
+                }
+              },
+              "font_family": "Sans",
+              "font_size": 12.825,
+              "font_weight": 600,
+              "color": "rgba(255, 255, 255, 0.92)",
+              "text_align": "center",
+              "text_valign": "line",
+              "width": 76.95,
+              "height": 16.70625
             }
           ]
         }
@@ -65,159 +245,337 @@
     },
     "workspaces": {
       "type": "Row",
-      "visible": { "$bind": "workspaces.osd.visible" },
+      "visible": {
+        "$nonempty": {
+          "$bind": "workspaces.items"
+        }
+      },
       "align_self": "stretch",
-      "spacing": { "$bind": "workspaces.osd.pill_gap" },
+      "spacing": 8.1,
       "align": "center",
       "children": [
         {
-          "$repeat": { "source": { "$bind": "workspaces.osd.items" }, "as": "ws" },
+          "$repeat": {
+            "source": {
+              "$bind": "workspaces.items"
+            },
+            "as": "ws"
+          },
           "type": "Panel",
           "layout": "column",
           "align_self": "stretch",
           "align": "center",
-          "padding_x": { "$bind": "workspaces.osd.pill_pad_x" },
-          "padding_y": { "$bind": "workspaces.osd.pill_pad_y" },
-          "spacing": { "$bind": "workspaces.osd.num_gap" },
-          "background": { "$bind": "ws.pill_bg" },
-          "radius": { "$bind": "workspaces.osd.pill_radius" },
-          "border_width": { "$bind": "ws.border_width" },
-          "border_color": { "$bind": "ws.border_color" },
+          "padding_x": 13.5,
+          "padding_y": 6.75,
+          "spacing": 2.7,
+          "background": "rgba(255, 255, 255, 0.08)",
+          "radius": 17.55,
+          "border_width": 1.35,
+          "border_color": {
+            "$if": {
+              "$bind": "ws.urgent"
+            },
+            "then": "rgba(224, 108, 117, 1.0)",
+            "else": "rgba(255, 255, 255, 0.04)"
+          },
           "action": {
             "socket": "workspaces.sock",
             "payload": {
               "action": "activate_workspace",
-              "id": { "$bind": "ws.id" },
-              "name": { "$bind": "ws.name" }
+              "id": {
+                "$bind": "ws.id"
+              },
+              "name": {
+                "$bind": "ws.name"
+              }
             }
           },
           "children": [
             {
               "type": "Text",
-              "text": { "$bind": "ws.label" },
-              "font_family": { "$bind": "workspaces.osd.font_family" },
-              "font_size": { "$bind": "workspaces.osd.num_px" },
+              "text": {
+                "$bind": "ws.label"
+              },
+              "font_family": "Sans",
+              "font_size": 16.2,
               "font_weight": 700,
-              "color": { "$bind": "workspaces.osd.text_color" },
+              "color": "rgba(255, 255, 255, 0.92)",
               "text_align": "center"
             },
             {
-              "$if": { "$bind": "workspaces.osd.show_divider" },
               "type": "Rectangle",
               "align_self": "stretch",
-              "height": { "$bind": "workspaces.osd.divider_width" },
-              "background": { "$bind": "ws.divider_color" },
-              "radius": { "$bind": "workspaces.osd.divider_radius" }
+              "height": 0.675,
+              "background": "rgba(255, 255, 255, 0.221)",
+              "radius": 0.3375
             },
-            { "type": "Spacer", "grow": 1.0 },
             {
-              "$if": { "$bind": "ws.empty" },
+              "type": "Spacer",
+              "grow": 1.0
+            },
+            {
+              "$if": {
+                "$not": {
+                  "$bind": "ws.windows"
+                }
+              },
               "type": "Panel",
               "align_self": "center",
-              "width": { "$bind": "ws.placeholder_w" },
-              "height": { "$bind": "workspaces.osd.icon_l" },
-              "radius": { "$bind": "ws.placeholder_radius" },
-              "background": { "$bind": "ws.empty_bg" },
-              "border_width": { "$bind": "ws.empty_border_width" },
-              "border_color": { "$bind": "ws.empty_border" }
+              "width": 23.76,
+              "height": 47.52,
+              "radius": 11.88,
+              "background": "rgba(255, 255, 255, 0.05)",
+              "border_width": 1.485,
+              "border_color": "rgba(255, 255, 255, 0.30)"
             },
             {
-              "$if": { "$bind": "ws.has_content" },
+              "$if": {
+                "$bind": "ws.windows"
+              },
               "type": "Row",
               "align_self": "center",
-              "spacing": { "$bind": "workspaces.osd.item_gap" },
+              "spacing": 6.75,
               "align": "center",
               "children": [
                 {
-                  "$repeat": { "source": { "$bind": "ws.windows" }, "as": "win" },
+                  "$repeat": {
+                    "source": {
+                      "$bind": "ws.windows"
+                    },
+                    "as": "win",
+                    "limit": 5
+                  },
                   "type": "Stack",
-                  "width": { "$bind": "workspaces.osd.icon_l" },
-                  "height": { "$bind": "workspaces.osd.icon_l" },
+                  "width": 47.52,
+                  "height": 47.52,
                   "align": "center",
                   "justify": "center",
-                  "background": { "$bind": "win.bg" },
-                  "radius": { "$bind": "workspaces.osd.focus_radius" },
-                  "border_width": { "$bind": "win.border_width" },
-                  "border_color": { "$bind": "win.border_color" },
-                  "opacity": { "$bind": "win.opacity" },
+                  "background": {
+                    "$if": {
+                      "$bind": "win.focused"
+                    },
+                    "then": "rgba(161, 192, 235, 0.24)",
+                    "else": "rgba(0, 0, 0, 0)"
+                  },
+                  "radius": 10.8,
+                  "border_width": {
+                    "$if": {
+                      "$bind": "win.focused"
+                    },
+                    "then": 1.62,
+                    "else": 0
+                  },
+                  "border_color": "rgba(161, 192, 235, 1.0)",
+                  "opacity": {
+                    "$if": {
+                      "$bind": "win.focused"
+                    },
+                    "then": 1,
+                    "else": {
+                      "$if": {
+                        "$bind": "win.minimized"
+                      },
+                      "then": 0.45,
+                      "else": 1
+                    }
+                  },
                   "action": {
                     "socket": "workspaces.sock",
-                    "payload": { "action": "focus_window", "id": { "$bind": "win.id" } }
+                    "payload": {
+                      "action": "focus_window",
+                      "id": {
+                        "$bind": "win.id"
+                      }
+                    }
                   },
                   "children": [
                     {
-                      "$if": { "$bind": "win.has_icon" },
+                      "$if": {
+                        "$bind": "win.icon"
+                      },
                       "type": "Image",
-                      "src": { "$bind": "win.icon" },
-                      "width": { "$bind": "workspaces.osd.icon_l" },
-                      "height": { "$bind": "workspaces.osd.icon_l" },
+                      "src": {
+                        "$bind": "win.icon"
+                      },
+                      "width": 47.52,
+                      "height": 47.52,
                       "fit": "contain"
                     },
                     {
-                      "$if": { "$bind": "win.no_icon" },
+                      "$if": {
+                        "$not": {
+                          "$bind": "win.icon"
+                        }
+                      },
                       "type": "Panel",
-                      "width": { "$bind": "workspaces.osd.icon_l" },
-                      "height": { "$bind": "workspaces.osd.icon_l" },
-                      "radius": { "$bind": "workspaces.osd.fallback_radius" },
-                      "background": { "$bind": "win.fallback_bg" }
+                      "width": 47.52,
+                      "height": 47.52,
+                      "radius": 6.75,
+                      "background": {
+                        "$if": {
+                          "$bind": "win.minimized"
+                        },
+                        "then": "rgba(255, 255, 255, 0.12)",
+                        "else": "rgba(255, 255, 255, 0.22)"
+                      }
                     }
                   ]
                 },
                 {
-                  "$if": { "$bind": "ws.has_overflow" },
+                  "$if": {
+                    "$overflow_count": {
+                      "source": {
+                        "$bind": "ws.windows"
+                      },
+                      "limit": 5
+                    }
+                  },
                   "type": "Text",
-                  "text": { "$bind": "ws.overflow_text" },
-                  "font_family": { "$bind": "workspaces.osd.font_family" },
-                  "font_size": { "$bind": "workspaces.osd.more_px" },
+                  "text": {
+                    "$overflow_text": {
+                      "source": {
+                        "$bind": "ws.windows"
+                      },
+                      "limit": 5
+                    }
+                  },
+                  "font_family": "Sans",
+                  "font_size": 14.85,
                   "font_weight": 400,
-                  "color": { "$bind": "workspaces.osd.text_color" },
+                  "color": "rgba(255, 255, 255, 0.92)",
                   "text_align": "center"
                 }
               ]
             },
-            { "type": "Spacer", "grow": 1.0 }
+            {
+              "type": "Spacer",
+              "grow": 1.0
+            }
           ]
         }
       ]
     },
     "tray": {
       "type": "Row",
-      "visible": { "$bind": "tray.has_items" },
-      "spacing": { "$bind": "tray.gap" },
+      "visible": {
+        "$nonempty": {
+          "$bind": "tray.items"
+        }
+      },
+      "spacing": 5.4,
       "align": "start",
-      "action": { "$bind": "tray.action" },
+      "action": {
+        "hide_osd": true,
+        "socket": "popup.sock",
+        "message": "tray\n"
+      },
       "children": [
         {
-          "$repeat": { "source": { "$bind": "tray.columns" }, "as": "col" },
-          "type": "Column",
-          "spacing": { "$bind": "tray.gap" },
+          "type": "Grid",
+          "rows": 4,
+          "spacing": 5.4,
           "children": [
             {
-              "$repeat": { "source": { "$bind": "col" }, "as": "cell" },
+              "$repeat": {
+                "source": {
+                  "$bind": "tray.items"
+                },
+                "as": "item",
+                "limit": 63
+              },
               "type": "Stack",
-              "width": { "$bind": "tray.icon" },
-              "height": { "$bind": "tray.icon" },
+              "width": 24.3,
+              "height": 24.3,
               "align": "center",
               "justify": "center",
-              "background": { "$bind": "cell.bg" },
-              "radius": { "$bind": "cell.radius" },
+              "background": {
+                "$if": {
+                  "$eq": {
+                    "a": {
+                      "$bind": "item.status"
+                    },
+                    "b": "NeedsAttention"
+                  }
+                },
+                "then": "rgba(255, 107, 107, 0.22)",
+                "else": "rgba(0, 0, 0, 0)"
+              },
+              "radius": 5.4,
               "children": [
                 {
-                  "$if": { "$bind": "cell.has_icon" },
+                  "$if": {
+                    "$bind": "item.icon"
+                  },
                   "type": "Image",
-                  "src": { "$bind": "cell.icon" },
-                  "width": { "$bind": "tray.icon" },
-                  "height": { "$bind": "tray.icon" },
+                  "src": {
+                    "$bind": "item.icon"
+                  },
+                  "width": 24.3,
+                  "height": 24.3,
                   "fit": "contain"
                 },
                 {
-                  "$if": { "$bind": "cell.is_text" },
+                  "$if": {
+                    "$not": {
+                      "$bind": "item.icon"
+                    }
+                  },
                   "type": "Text",
-                  "text": { "$bind": "cell.label" },
-                  "font_family": { "$bind": "tray.font_family" },
-                  "font_size": { "$bind": "cell.font_size" },
+                  "text": {
+                    "$first_upper": {
+                      "$bind": "item.id"
+                    }
+                  },
+                  "font_family": "Sans",
+                  "font_size": 14.85,
                   "font_weight": 600,
-                  "color": { "$bind": "cell.color" },
+                  "color": {
+                    "$if": {
+                      "$eq": {
+                        "a": {
+                          "$bind": "item.status"
+                        },
+                        "b": "NeedsAttention"
+                      }
+                    },
+                    "then": "rgba(255, 107, 107, 1.0)",
+                    "else": "rgba(255, 255, 255, 0.65)"
+                  },
+                  "text_align": "center"
+                }
+              ]
+            },
+            {
+              "$if": {
+                "$overflow_count": {
+                  "source": {
+                    "$bind": "tray.items"
+                  },
+                  "limit": 63
+                }
+              },
+              "type": "Stack",
+              "width": 24.3,
+              "height": 24.3,
+              "align": "center",
+              "justify": "center",
+              "background": "rgba(255, 255, 255, 0.16)",
+              "radius": 5.4,
+              "children": [
+                {
+                  "type": "Text",
+                  "text": {
+                    "$overflow_text": {
+                      "source": {
+                        "$bind": "tray.items"
+                      },
+                      "limit": 63
+                    }
+                  },
+                  "font_family": "Sans",
+                  "font_size": 13.5,
+                  "font_weight": 600,
+                  "color": "rgba(255, 255, 255, 0.65)",
                   "text_align": "center"
                 }
               ]
@@ -229,155 +587,218 @@
     "media": {
       "type": "Panel",
       "layout": "row",
-      "visible": { "$bind": "media.visible" },
-      "width": { "$bind": "media.width" },
-      "padding_x": { "$bind": "media.padding_x" },
-      "padding_y": { "$bind": "media.padding_y" },
-      "background": { "$bind": "media.background" },
-      "background_gradient": { "$bind": "media.gradient" },
-      "radius": { "$bind": "media.radius" },
-      "border_width": { "$bind": "media.border_width" },
-      "border_color": { "$bind": "media.border_color" },
+      "width": {
+        "$if": {
+          "$bind": "media.has_media"
+        },
+        "then": 156.6,
+        "else": 81.0
+      },
+      "padding_x": 8.1,
+      "padding_y": 6.75,
+      "background": "rgba(255, 255, 255, 0.08)",
+      "background_gradient": {
+        "$gradient": {
+          "colors": {
+            "$bind": "media.palette"
+          },
+          "base": "rgb(18, 19, 24)",
+          "mix": 0.42,
+          "angle": 135,
+          "opacity": 0.92
+        }
+      },
+      "radius": 17.55,
+      "border_width": 1.35,
+      "border_color": "rgba(255, 255, 255, 0.04)",
       "children": [
         {
           "type": "Row",
-          "spacing": { "$bind": "media.gap" },
+          "spacing": 10.8,
           "align": "center",
           "children": [
             {
               "type": "Stack",
-              "width": { "$bind": "media.clock_d" },
-              "height": { "$bind": "media.clock_d" },
+              "width": 64.8,
+              "height": 64.8,
               "align": "center",
               "justify": "center",
-              "action": { "$bind": "media.action" },
+              "action": {
+                "hide_osd": true,
+                "socket": "popup.sock",
+                "message": "media\n"
+              },
               "children": [
                 {
-                  "$if": { "$bind": "media.has_cover" },
+                  "$if": {
+                    "$bind": "media.has_cover"
+                  },
                   "type": "Image",
-                  "src": { "$bind": "media.art_path" },
-                  "width": { "$bind": "media.clock_d" },
-                  "height": { "$bind": "media.clock_d" },
+                  "src": {
+                    "$bind": "media.art_path"
+                  },
+                  "width": 64.8,
+                  "height": 64.8,
                   "fit": "cover",
-                  "radius": { "$bind": "media.cover_radius" }
+                  "radius": 13.5
                 },
                 {
-                  "$if": { "$bind": "media.has_cover" },
+                  "$if": {
+                    "$bind": "media.has_cover"
+                  },
                   "type": "Rectangle",
-                  "width": { "$bind": "media.clock_d" },
-                  "height": { "$bind": "media.clock_d" },
-                  "radius": { "$bind": "media.cover_radius" },
-                  "background": { "$bind": "media.cover_overlay" }
+                  "width": 64.8,
+                  "height": 64.8,
+                  "radius": 13.5,
+                  "background": "rgba(0, 0, 0, 0.28)"
                 },
                 {
-                  "$if": { "$bind": "media.no_cover" },
+                  "$if": {
+                    "$not": {
+                      "$bind": "media.has_cover"
+                    }
+                  },
                   "type": "Rectangle",
-                  "width": { "$bind": "media.clock_d" },
-                  "height": { "$bind": "media.clock_d" },
-                  "radius": { "$bind": "media.cover_radius" },
-                  "background": { "$bind": "media.clock_face_color" },
-                  "border_width": { "$bind": "media.clock_ring_width" },
-                  "border_color": { "$bind": "media.clock_ring_color" }
+                  "width": 64.8,
+                  "height": 64.8,
+                  "radius": 13.5,
+                  "background": "rgba(255, 255, 255, 0.10)",
+                  "border_width": 1.35,
+                  "border_color": "rgba(255, 255, 255, 0.22)"
                 },
                 {
-                  "$if": { "$bind": "media.show_clock" },
                   "type": "Clock",
-                  "width": { "$bind": "media.clock_d" },
-                  "height": { "$bind": "media.clock_d" },
-                  "color": { "$bind": "media.clock_hand_color" },
-                  "track_color": { "$bind": "media.clock_tick_color" },
-                  "accent_color": { "$bind": "media.clock_second_color" },
-                  "show_ticks": { "$bind": "media.show_ticks" },
-                  "show_hands": { "$bind": "media.show_hands" },
-                  "show_second_hand": { "$bind": "media.show_second_hand" }
+                  "width": 64.8,
+                  "height": 64.8,
+                  "color": "rgba(255, 255, 255, 0.96)",
+                  "track_color": "rgba(255, 255, 255, 0.78)",
+                  "accent_color": "rgba(161, 192, 235, 1.0)",
+                  "show_ticks": true,
+                  "show_hands": true,
+                  "show_second_hand": true
                 }
               ]
             },
             {
-              "$if": { "$bind": "media.show_text" },
               "type": "Column",
-              "width": { "$bind": "media.text_w" },
-              "spacing": { "$bind": "media.row_gap" },
+              "visible": false,
+              "width": 197.1,
+              "spacing": 5.4,
               "align": "start",
               "children": [
                 {
-                  "$if": { "$bind": "media.show_title" },
+                  "$if": {
+                    "$bind": "media.title"
+                  },
                   "type": "Text",
-                  "text": { "$bind": "media.title" },
-                  "font_family": { "$bind": "media.font_family" },
-                  "font_size": { "$bind": "media.title_px" },
-                  "font_weight": { "$bind": "media.title_weight" },
-                  "color": { "$bind": "media.title_color" },
-                  "width": { "$bind": "media.text_w" },
-                  "text_align": "left"
-                },
-                {
-                  "$if": { "$bind": "media.show_artist" },
-                  "type": "Text",
-                  "text": { "$bind": "media.artist" },
-                  "font_family": { "$bind": "media.font_family" },
-                  "font_size": { "$bind": "media.artist_px" },
-                  "font_weight": { "$bind": "media.artist_weight" },
-                  "color": { "$bind": "media.artist_color" },
-                  "width": { "$bind": "media.text_w" },
-                  "text_align": "left"
-                },
-                {
-                  "$if": { "$bind": "media.show_album" },
-                  "type": "Text",
-                  "text": { "$bind": "media.album" },
-                  "font_family": { "$bind": "media.font_family" },
-                  "font_size": { "$bind": "media.album_px" },
-                  "font_weight": { "$bind": "media.album_weight" },
-                  "color": { "$bind": "media.album_color" },
-                  "width": { "$bind": "media.text_w" },
-                  "text_align": "left"
-                },
-                {
-                  "$if": { "$bind": "media.show_progress" },
-                  "type": "Bar",
-                  "width": { "$bind": "media.text_w" },
-                  "height": { "$bind": "media.progress_h" },
-                  "value": { "$bind": "media.progress" },
-                  "color": { "$bind": "media.progress_color" },
-                  "track_color": { "$bind": "media.progress_track" },
-                  "radius": { "$bind": "media.progress_radius" }
-                },
-                {
-                  "$if": { "$bind": "media.show_status" },
-                  "type": "Text",
-                  "text": { "$bind": "media.status_glyph" },
-                  "font_family": { "$bind": "media.font_family" },
-                  "font_size": { "$bind": "media.status_px" },
+                  "text": {
+                    "$bind": "media.title"
+                  },
+                  "font_family": "Sans",
+                  "font_size": 18.225,
                   "font_weight": 600,
-                  "color": { "$bind": "media.status_color" },
-                  "width": { "$bind": "media.text_w" },
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "width": 197.1,
+                  "text_align": "left"
+                },
+                {
+                  "$if": {
+                    "$bind": "media.artist"
+                  },
+                  "type": "Text",
+                  "text": {
+                    "$bind": "media.artist"
+                  },
+                  "font_family": "Sans",
+                  "font_size": 15.525,
+                  "font_weight": 500,
+                  "color": "rgba(255, 255, 255, 0.662)",
+                  "width": 197.1,
+                  "text_align": "left"
+                },
+                {
+                  "$if": {
+                    "$bind": "media.album"
+                  },
+                  "type": "Text",
+                  "text": {
+                    "$bind": "media.album"
+                  },
+                  "font_family": "Sans",
+                  "font_size": 14.175,
+                  "font_weight": 400,
+                  "color": "rgba(255, 255, 255, 0.478)",
+                  "width": 197.1,
+                  "text_align": "left"
+                },
+                {
+                  "type": "Bar",
+                  "width": 197.1,
+                  "height": 4.05,
+                  "value": {
+                    "$bind": "media.progress"
+                  },
+                  "color": "rgba(161, 192, 235, 1.0)",
+                  "track_color": "rgba(255, 255, 255, 0.18)",
+                  "radius": 2.025
+                },
+                {
+                  "type": "Text",
+                  "text": {
+                    "$if": {
+                      "$eq": {
+                        "a": {
+                          "$bind": "media.status"
+                        },
+                        "b": "playing"
+                      }
+                    },
+                    "then": "▶",
+                    "else": {
+                      "$if": {
+                        "$eq": {
+                          "a": {
+                            "$bind": "media.status"
+                          },
+                          "b": "paused"
+                        }
+                      },
+                      "then": "❚❚",
+                      "else": "■"
+                    }
+                  },
+                  "font_family": "Sans",
+                  "font_size": 12.15,
+                  "font_weight": 600,
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "width": 197.1,
                   "text_align": "right"
                 }
               ]
             },
             {
-              "$if": { "$bind": "media.show_visualizer" },
+              "$if": {
+                "$nonempty": {
+                  "$bind": "media.visualizer"
+                }
+              },
               "type": "Stack",
-              "width": { "$bind": "media.visualizer_w" },
-              "height": { "$bind": "media.visualizer_h" },
+              "width": 64.8,
+              "height": 48.6,
               "align": "center",
               "justify": "end",
               "children": [
                 {
-                  "type": "Row",
-                  "spacing": { "$bind": "media.visualizer_gap" },
-                  "align": "end",
-                  "children": [
-                    {
-                      "$repeat": { "source": { "$bind": "media.visualizer" }, "as": "bar" },
-                      "type": "Rectangle",
-                      "width": { "$bind": "bar.width" },
-                      "height": { "$bind": "bar.height" },
-                      "background": { "$bind": "bar.color" },
-                      "radius": { "$bind": "bar.radius" }
-                    }
-                  ]
+                  "type": "Levels",
+                  "width": 64.8,
+                  "height": 48.6,
+                  "values": {
+                    "$bind": "media.visualizer"
+                  },
+                  "columns": 12,
+                  "spacing": 2.7,
+                  "min_fraction": 0.08,
+                  "color": "rgba(161, 192, 235, 1.0)"
                 }
               ]
             }
@@ -399,13 +820,37 @@
       "border_width": 1.35,
       "border_color": "rgba(255, 255, 255, 0.10)",
       "children": [
-        { "$ref": "system" },
-        { "$ref": "separator" },
-        { "$ref": "workspaces" },
-        { "$if": { "$bind": "tray.has_items" }, "$ref": "separator" },
-        { "$ref": "tray" },
-        { "$if": { "$bind": "tray.has_items" }, "$ref": "separator" },
-        { "$ref": "media" }
+        {
+          "$ref": "system"
+        },
+        {
+          "$ref": "separator"
+        },
+        {
+          "$ref": "workspaces"
+        },
+        {
+          "$if": {
+            "$nonempty": {
+              "$bind": "tray.items"
+            }
+          },
+          "$ref": "separator"
+        },
+        {
+          "$ref": "tray"
+        },
+        {
+          "$if": {
+            "$nonempty": {
+              "$bind": "tray.items"
+            }
+          },
+          "$ref": "separator"
+        },
+        {
+          "$ref": "media"
+        }
       ]
     },
     "bar.center": {
@@ -420,15 +865,29 @@
             {
               "type": "Text",
               "style": "bar.item",
-              "text": { "$bind": "system.bar.network.text" },
-              "color": { "$bind": "system.bar.network.color" },
+              "text": {
+                "$if": {
+                  "$bind": "system.network.available"
+                },
+                "then": "",
+                "else": "--"
+              },
+              "color": {
+                "$if": {
+                  "$bind": "system.network.connected"
+                },
+                "then": "rgba(255, 255, 255, 0.62)",
+                "else": "rgba(255, 255, 255, 0.55)"
+              },
               "slots": 2,
               "text_align": "center"
             },
             {
               "type": "Text",
               "style": "bar.item",
-              "text": { "$bind": "local.hm" },
+              "text": {
+                "$bind": "local.hm"
+              },
               "slots": 5,
               "text_align": "center",
               "anchor_center": true
@@ -436,7 +895,9 @@
             {
               "type": "Text",
               "style": "bar.item",
-              "text": { "$bind": "workspaces.bar.label" },
+              "text": {
+                "$bind": "workspaces.bar.label"
+              },
               "slots": 2,
               "text_align": "center"
             },
@@ -445,10 +906,20 @@
               "style": "bar.flags",
               "rows": 3,
               "columns": 1,
-              "mask": { "$bind": "system.bar.flags.mask" },
-              "color": { "$bind": "system.bar.flags.color" },
-              "height": { "$bind": "system.bar.flags.height" },
-              "visible": { "$bind": "system.bar.flags.visible" }
+              "mask": {
+                "$bits": [
+                  {
+                    "$bind": "system.flags.microphone"
+                  },
+                  {
+                    "$bind": "system.flags.notifications"
+                  },
+                  {
+                    "$bind": "system.flags.volume"
+                  }
+                ]
+              },
+              "height": 26
             }
           ]
         }

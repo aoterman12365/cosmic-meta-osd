@@ -183,6 +183,7 @@ pub enum NodeKind {
     Row,
     Column,
     Stack,
+    Grid,
     Panel,
     Text,
     Image,
@@ -190,6 +191,7 @@ pub enum NodeKind {
     Bar,
     Dots,
     Clock,
+    Levels,
     Spacer,
 }
 
@@ -197,7 +199,7 @@ impl NodeKind {
     pub fn is_container(self) -> bool {
         matches!(
             self,
-            NodeKind::Row | NodeKind::Column | NodeKind::Stack | NodeKind::Panel
+            NodeKind::Row | NodeKind::Column | NodeKind::Stack | NodeKind::Grid | NodeKind::Panel
         )
     }
 }
@@ -212,6 +214,7 @@ impl<'de> Deserialize<'de> for NodeKind {
             "row" => Ok(NodeKind::Row),
             "column" | "col" => Ok(NodeKind::Column),
             "stack" => Ok(NodeKind::Stack),
+            "grid" => Ok(NodeKind::Grid),
             "panel" => Ok(NodeKind::Panel),
             "text" => Ok(NodeKind::Text),
             "image" => Ok(NodeKind::Image),
@@ -219,6 +222,7 @@ impl<'de> Deserialize<'de> for NodeKind {
             "bar" => Ok(NodeKind::Bar),
             "dots" => Ok(NodeKind::Dots),
             "clock" => Ok(NodeKind::Clock),
+            "levels" => Ok(NodeKind::Levels),
             "spacer" => Ok(NodeKind::Spacer),
             other => Err(de::Error::custom(format!(
                 "unknown ui node type: {other}"
@@ -261,6 +265,9 @@ pub struct StyleProps {
     pub dot_gap: Option<f32>,
     pub rows: Option<u32>,
     pub columns: Option<u32>,
+    pub min_fraction: Option<f32>,
+    pub min: Option<f32>,
+    pub max: Option<f32>,
 
     /// Minimum text width reserved as N digit slots (measured using "0").
     pub slots: Option<u32>,
@@ -321,6 +328,9 @@ impl StyleProps {
             dot_gap,
             rows,
             columns,
+            min_fraction,
+            min,
+            max,
             slots,
             center_symmetric,
             anchor_center,
@@ -366,6 +376,7 @@ pub struct Node {
     pub fit: Option<Fit>,
     pub value: Option<f32>,
     pub mask: Option<u64>,
+    pub values: Option<Vec<f32>>,
     pub layout: Option<LayoutMode>,
     #[serde(default)]
     pub children: Vec<Node>,
@@ -391,6 +402,7 @@ impl Node {
             NodeKind::Column => LayoutMode::Column,
             NodeKind::Stack => LayoutMode::Stack,
             NodeKind::Panel => self.layout.unwrap_or(LayoutMode::Stack),
+            NodeKind::Grid => LayoutMode::Stack,
             _ => LayoutMode::Stack,
         }
     }

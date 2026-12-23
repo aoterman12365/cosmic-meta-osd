@@ -110,6 +110,7 @@ fn draw_node(
         NodeKind::Bar => draw_bar(node, theme, canvas, origin, alpha),
         NodeKind::Dots => draw_dots(node, theme, canvas, origin, alpha),
         NodeKind::Clock => draw_clock(node, theme, canvas, origin, alpha),
+        NodeKind::Levels => draw_levels(node, theme, canvas, origin, alpha),
         NodeKind::Spacer | NodeKind::Rectangle => {}
         kind if kind.is_container() => {}
         _ => {}
@@ -303,7 +304,14 @@ fn draw_bar(
         radius,
         track,
     );
-    let value = node.value.unwrap_or(0.0).clamp(0.0, 1.0);
+    let raw = node.value.unwrap_or(0.0);
+    let min = node.props.min.unwrap_or(0.0);
+    let max = node.props.max.unwrap_or(1.0);
+    let value = if max > min {
+        ((raw - min) / (max - min)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if value <= 0.0 {
         return;
     }
@@ -466,4 +474,47 @@ fn local_time_parts() -> (f32, f32, f32) {
         return (0.0, 0.0, 0.0);
     }
     (tm.tm_hour as f32, tm.tm_min as f32, tm.tm_sec as f32)
+}
+
+fn draw_levels(
+    node: &LayoutNode,
+    theme: &Theme,
+    canvas: &mut Canvas,
+    origin: (f32, f32),
+    alpha: f32,
+) {
+    let rect = content_rect(node, theme);
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let values = node.values.as_deref().unwrap_or(&[]);
+    let columns = node
+        .props
+        .columns
+        .map(|c| c.max(1) as usize)
+        .unwrap_or_else(|| values.len().max(1));
+    let gap = node.props.spacing.unwrap_or(0.0).max(0.0);
+    let bar_w = ((rect.w - gap * columns.saturating_sub(1) as f32) / columns as f32).max(1.0);
+    let min_fraction = node.props.min_fraction.unwrap_or(0.08).clamp(0.0, 1.0);
+    let color = resolve_with_alpha(theme, node.props.color.as_deref(), "#ffffff", alpha);
+    let radius = node
+        .props
+        .radius
+        .unwrap_or(bar_w * 0.5)
+        .clamp(0.0, bar_w * 0.5);
+    for i in 0..columns {
+        let val = values.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+        let frac = val.max(min_fraction);
+        let bh = (rect.h * frac).max(1.0);
+        let bx = rect.x + i as f32 * (bar_w + gap);
+        let by = rect.y + rect.h - bh;
+        canvas.fill_round_rect(
+            origin.0 + bx,
+            origin.1 + by,
+            bar_w,
+            bh,
+            radius,
+            color,
+        );
+    }
 }

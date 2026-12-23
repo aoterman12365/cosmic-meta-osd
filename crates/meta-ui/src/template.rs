@@ -46,6 +46,8 @@ struct RawTemplate {
     surfaces: HashMap<String, Value>,
     #[serde(default)]
     dependencies: HashMap<String, Vec<String>>,
+    #[serde(default)]
+    settings: Option<Value>,
 }
 
 fn default_version() -> u32 {
@@ -57,6 +59,7 @@ pub struct Template {
     pub version: u32,
     pub surfaces: HashMap<String, Value>,
     pub dependencies: HashMap<String, Vec<String>>,
+    pub settings: Option<Value>,
 }
 
 impl Template {
@@ -72,6 +75,7 @@ impl Template {
             version: raw.version,
             surfaces: raw.surfaces,
             dependencies: raw.dependencies,
+            settings: raw.settings,
         })
     }
 
@@ -130,11 +134,14 @@ pub fn compile_template(source: &Value) -> Result<Value, String> {
             Value::Array(set.into_iter().map(Value::String).collect()),
         );
     }
-    Ok(serde_json::json!({
-        "version": TEMPLATE_VERSION,
-        "surfaces": Value::Object(out_surfaces),
-        "dependencies": Value::Object(deps),
-    }))
+    let mut out = Map::new();
+    out.insert("version".into(), serde_json::json!(TEMPLATE_VERSION));
+    out.insert("surfaces".into(), Value::Object(out_surfaces));
+    out.insert("dependencies".into(), Value::Object(deps));
+    if let Some(settings) = obj.get("settings") {
+        out.insert("settings".into(), settings.clone());
+    }
+    Ok(Value::Object(out))
 }
 
 fn expand_refs(
@@ -252,7 +259,12 @@ fn instantiate_node(
             .and_then(|v| v.as_str())
             .unwrap_or("item")
             .to_string();
-        let resolved_source = resolve_value(source, data, scopes)?;
+        let mut resolved_source = resolve_value(source, data, scopes)?;
+        if let Some(limit) = rep.get("limit").and_then(|v| v.as_u64()) {
+            if let Value::Array(items) = &mut resolved_source {
+                items.truncate(limit as usize);
+            }
+        }
         let mut rest = obj.clone();
         rest.remove("$repeat");
         let rest = Value::Object(rest);
@@ -302,6 +314,70 @@ fn resolve_value(value: &Value, data: &DataStore, scopes: &[(String, Value)]) ->
             if let Some(path) = obj.get("$bind").and_then(|v| v.as_str()) {
                 return Ok(lookup(path, data, scopes).cloned().unwrap_or(Value::Null));
             }
+            if obj.contains_key("$if") && (obj.contains_key("then") || obj.contains_key("else")) {
+                let cond = resolve_value(obj.get("$if").unwrap(), data, scopes)?;
+                return if truthy(&cond) {
+                    match obj.get("then") {
+                        Some(v) => resolve_value(v, data, scopes),
+                        None => Ok(Value::Null),
+                    }
+                } else {
+                    match obj.get("else") {
+                        Some(v) => resolve_value(v, data, scopes),
+                        None => Ok(Value::Null),
+                    }
+                };
+            }
+            if let Some(v) = obj.get("$not") {
+                let resolved = resolve_value(v, data, scopes)?;
+                return Ok(Value::Bool(!truthy(&resolved)));
+            }
+            if let Some(v) = obj.get("$nonempty") {
+                let resolved = resolve_value(v, data, scopes)?;
+                return Ok(Value::Bool(truthy(&resolved)));
+            }
+            if let Some(spec) = obj.get("$overflow_count") {
+                let n = overflow_count(spec, data, scopes)?;
+                return Ok(Value::Number(n.into()));
+            }
+            if let Some(spec) = obj.get("$overflow_text") {
+                let n = overflow_count(spec, data, scopes)?;
+                return Ok(Value::String(format!("+{n}")));
+            }
+            if let Some(spec) = obj.get("$eq") {
+                let so = spec.as_object().ok_or_else(|| "$eq must be an object".to_string())?;
+                let a = resolve_value(so.get("a").unwrap_or(&Value::Null), data, scopes)?;
+                let b = resolve_value(so.get("b").unwrap_or(&Value::Null), data, scopes)?;
+                return Ok(Value::Bool(values_equal(&a, &b)));
+            }
+            if let Some(spec) = obj.get("$bits") {
+                let resolved = resolve_value(spec, data, scopes)?;
+                let mut mask = 0u64;
+                if let Value::Array(items) = resolved {
+                    for (i, item) in items.iter().enumerate().take(64) {
+                        if truthy(item) {
+                            mask |= 1u64 << i;
+                        }
+                    }
+                }
+                return Ok(Value::Number(mask.into()));
+            }
+            if let Some(spec) = obj.get("$first_upper") {
+                let resolved = resolve_value(spec, data, scopes)?;
+                let text = resolved.as_str().unwrap_or("");
+                let mut chars = text.chars();
+                let out = match chars.next() {
+                    Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+                    None => String::new(),
+                };
+                return Ok(Value::String(out));
+            }
+            if let Some(spec) = obj.get("$format") {
+                return format_value(spec, data, scopes);
+            }
+            if let Some(spec) = obj.get("$gradient") {
+                return gradient_value(spec, data, scopes);
+            }
             let mut out = Map::new();
             for (k, v) in obj {
                 out.insert(k.clone(), resolve_value(v, data, scopes)?);
@@ -317,6 +393,184 @@ fn resolve_value(value: &Value, data: &DataStore, scopes: &[(String, Value)]) ->
         }
         other => Ok(other.clone()),
     }
+}
+
+fn values_equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        _ => a == b,
+    }
+}
+
+fn format_value(
+    spec: &Value,
+    data: &DataStore,
+    scopes: &[(String, Value)],
+) -> Result<Value, String> {
+    let obj = spec
+        .as_object()
+        .ok_or_else(|| "$format must be an object".to_string())?;
+    let available = match obj.get("available") {
+        Some(v) => truthy(&resolve_value(v, data, scopes)?),
+        None => true,
+    };
+    let fallback = obj
+        .get("fallback")
+        .map(|v| resolve_value(v, data, scopes))
+        .transpose()?
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .unwrap_or_else(|| "--".to_string());
+    if !available {
+        return Ok(Value::String(fallback));
+    }
+    let raw = resolve_value(obj.get("value").unwrap_or(&Value::Null), data, scopes)?;
+    let number = match raw {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.parse::<f64>().ok(),
+        _ => None,
+    };
+    let Some(number) = number else {
+        return Ok(Value::String(fallback));
+    };
+    let prefix = obj
+        .get("prefix")
+        .map(|v| resolve_value(v, data, scopes))
+        .transpose()?
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .unwrap_or_default();
+    let suffix = obj
+        .get("suffix")
+        .map(|v| resolve_value(v, data, scopes))
+        .transpose()?
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .unwrap_or_default();
+    let decimals = obj
+        .get("decimals")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        .min(6) as usize;
+    Ok(Value::String(format!(
+        "{prefix}{number:.decimals$}{suffix}"
+    )))
+}
+
+fn parse_color_rgb(text: &str) -> Option<[f32; 3]> {
+    let s = text.trim();
+    if let Some(hex) = s.strip_prefix('#') {
+        let parse = |range: std::ops::Range<usize>| u8::from_str_radix(hex.get(range)?, 16).ok();
+        return match hex.len() {
+            6 | 8 => Some([
+                parse(0..2)? as f32 / 255.0,
+                parse(2..4)? as f32 / 255.0,
+                parse(4..6)? as f32 / 255.0,
+            ]),
+            3 | 4 => Some([
+                parse(0..1)? as f32 / 15.0,
+                parse(1..2)? as f32 / 15.0,
+                parse(2..3)? as f32 / 15.0,
+            ]),
+            _ => None,
+        };
+    }
+    let inner = s
+        .strip_prefix("rgba(")
+        .or_else(|| s.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let mut parts = inner.split(',').map(|p| p.trim());
+    let r = parts.next()?.parse::<f32>().ok()? / 255.0;
+    let g = parts.next()?.parse::<f32>().ok()? / 255.0;
+    let b = parts.next()?.parse::<f32>().ok()? / 255.0;
+    Some([r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0)])
+}
+
+fn css_rgb(c: [f32; 3]) -> String {
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        (c[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (c[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (c[2].clamp(0.0, 1.0) * 255.0).round() as u8
+    )
+}
+
+fn gradient_value(
+    spec: &Value,
+    data: &DataStore,
+    scopes: &[(String, Value)],
+) -> Result<Value, String> {
+    let obj = spec
+        .as_object()
+        .ok_or_else(|| "$gradient must be an object".to_string())?;
+    if let Some(enabled) = obj.get("enabled") {
+        if !truthy(&resolve_value(enabled, data, scopes)?) {
+            return Ok(Value::Null);
+        }
+    }
+    let colors = resolve_value(
+        obj.get("colors").unwrap_or(&Value::Null),
+        data,
+        scopes,
+    )?;
+    let Some(items) = colors.as_array() else {
+        return Ok(Value::Null);
+    };
+    if items.len() < 2 {
+        return Ok(Value::Null);
+    }
+    let Some(a) = items[0].as_str().and_then(parse_color_rgb) else {
+        return Ok(Value::Null);
+    };
+    let Some(b) = items[1].as_str().and_then(parse_color_rgb) else {
+        return Ok(Value::Null);
+    };
+    let base = obj
+        .get("base")
+        .map(|v| resolve_value(v, data, scopes))
+        .transpose()?
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .and_then(|s| parse_color_rgb(&s))
+        .unwrap_or([18.0 / 255.0, 19.0 / 255.0, 24.0 / 255.0]);
+    let mix = obj
+        .get("mix")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.42)
+        .clamp(0.0, 1.0) as f32;
+    let angle = obj.get("angle").and_then(|v| v.as_f64()).unwrap_or(135.0) as f32;
+    let opacity = obj
+        .get("opacity")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.92)
+        .clamp(0.0, 1.0);
+    let blend = |c: [f32; 3]| {
+        [
+            c[0] * (1.0 - mix) + base[0] * mix,
+            c[1] * (1.0 - mix) + base[1] * mix,
+            c[2] * (1.0 - mix) + base[2] * mix,
+        ]
+    };
+    Ok(serde_json::json!({
+        "angle": angle,
+        "start": css_rgb(blend(a)),
+        "end": css_rgb(blend(b)),
+        "opacity": opacity,
+    }))
+}
+
+fn overflow_count(
+    spec: &Value,
+    data: &DataStore,
+    scopes: &[(String, Value)],
+) -> Result<u64, String> {
+    let obj = spec.as_object().ok_or_else(|| "$overflow spec must be an object".to_string())?;
+    let source = obj
+        .get("source")
+        .ok_or_else(|| "$overflow missing source".to_string())?;
+    let resolved = resolve_value(source, data, scopes)?;
+    let limit = obj.get("limit").and_then(|v| v.as_u64()).unwrap_or(u64::MAX);
+    let len = match resolved {
+        Value::Array(a) => a.len() as u64,
+        _ => 0,
+    };
+    Ok(len.saturating_sub(limit))
 }
 
 fn lookup<'a>(path: &str, data: &'a DataStore, scopes: &'a [(String, Value)]) -> Option<&'a Value> {

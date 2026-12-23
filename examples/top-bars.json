@@ -1,0 +1,13 @@
+{
+  "gap": 4,
+  "margin_top": 0,
+  "track_opacity": 0.22,
+  "dot_radius": 3,
+  "dot_colors": ["#7aa2f7", "#b48eff", "#8ce99a", "#ffb86c", "#ff5f6d"],
+  "items": [
+    { "metric": "cpu", "length": 120, "width": 4, "color": "#7aa2f7", "low": 50, "high": 100 },
+    { "metric": "memory", "length": 120, "width": 4, "color": "#b48eff", "low": 50, "high": 100 },
+    { "metric": "battery", "length": 120, "width": 4, "color": "#8ce99a", "low": 0, "high": 100 },
+    { "metric": "temperature", "length": 120, "width": 4, "color": "#ffb86c", "low": 50, "high": 90 }
+  ]
+}

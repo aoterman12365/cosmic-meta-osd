@@ -20,12 +20,20 @@
           "children": [
             {
               "color": {
-                "$bind": "system.bar.network.color"
+                "$if": {
+                  "$bind": "system.network.connected"
+                },
+                "else": "rgba(255, 255, 255, 0.55)",
+                "then": "rgba(255, 255, 255, 0.62)"
               },
               "slots": 2,
               "style": "bar.item",
               "text": {
-                "$bind": "system.bar.network.text"
+                "$if": {
+                  "$bind": "system.network.available"
+                },
+                "else": "--",
+                "then": ""
               },
               "text_align": "center",
               "type": "Text"
@@ -50,22 +58,24 @@
               "type": "Text"
             },
             {
-              "color": {
-                "$bind": "system.bar.flags.color"
-              },
               "columns": 1,
-              "height": {
-                "$bind": "system.bar.flags.height"
-              },
+              "height": 26,
               "mask": {
-                "$bind": "system.bar.flags.mask"
+                "$bits": [
+                  {
+                    "$bind": "system.flags.microphone"
+                  },
+                  {
+                    "$bind": "system.flags.notifications"
+                  },
+                  {
+                    "$bind": "system.flags.volume"
+                  }
+                ]
               },
               "rows": 3,
               "style": "bar.flags",
-              "type": "Dots",
-              "visible": {
-                "$bind": "system.bar.flags.visible"
-              }
+              "type": "Dots"
             }
           ],
           "style": "bar.row",
@@ -83,106 +93,231 @@
       "children": [
         {
           "action": {
-            "$bind": "system.osd.action"
+            "hide_osd": true,
+            "message": "control\n",
+            "socket": "popup.sock"
           },
-          "background": {
-            "$bind": "system.osd.background"
-          },
-          "border_color": {
-            "$bind": "system.osd.border_color"
-          },
-          "border_width": {
-            "$bind": "system.osd.border_width"
-          },
+          "background": "rgba(255, 255, 255, 0.08)",
+          "border_color": "rgba(255, 255, 255, 0.04)",
+          "border_width": 1.35,
           "children": [
             {
-              "$repeat": {
-                "as": "row",
-                "source": {
-                  "$bind": "system.osd.rows"
-                }
-              },
               "align": "center",
               "children": [
                 {
-                  "color": {
-                    "$bind": "system.osd.fill"
-                  },
-                  "height": {
-                    "$bind": "row.height"
-                  },
-                  "radius": {
-                    "$bind": "row.radius"
-                  },
-                  "track_color": {
-                    "$bind": "system.osd.track"
-                  },
+                  "color": "rgba(161, 192, 235, 0.62)",
+                  "height": 16.70625,
+                  "max": 100,
+                  "min": 0,
+                  "radius": 4.05,
+                  "track_color": "rgba(255, 255, 255, 0.10)",
                   "type": "Bar",
                   "value": {
-                    "$bind": "row.value"
+                    "$if": {
+                      "$bind": "system.metrics.battery.available"
+                    },
+                    "else": 0,
+                    "then": {
+                      "$bind": "system.metrics.battery.value"
+                    }
                   },
-                  "width": {
-                    "$bind": "system.osd.inner"
-                  }
+                  "width": 76.95
                 },
                 {
-                  "color": {
-                    "$bind": "system.osd.text_color"
-                  },
-                  "font_family": {
-                    "$bind": "system.osd.font_family"
-                  },
-                  "font_size": {
-                    "$bind": "system.osd.font_px"
-                  },
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "font_family": "Sans",
+                  "font_size": 12.825,
                   "font_weight": 600,
-                  "height": {
-                    "$bind": "row.height"
-                  },
+                  "height": 16.70625,
                   "text": {
-                    "$bind": "row.text"
+                    "$format": {
+                      "available": {
+                        "$bind": "system.metrics.battery.available"
+                      },
+                      "decimals": 0,
+                      "prefix": "B",
+                      "suffix": "%",
+                      "value": {
+                        "$bind": "system.metrics.battery.value"
+                      }
+                    }
                   },
                   "text_align": "center",
                   "text_valign": "line",
                   "type": "Text",
-                  "width": {
-                    "$bind": "system.osd.inner"
-                  }
+                  "width": 76.95
                 }
               ],
-              "height": {
-                "$bind": "row.height"
-              },
+              "height": 16.70625,
               "justify": "center",
               "type": "Stack",
-              "width": {
-                "$bind": "system.osd.inner"
-              }
+              "width": 76.95
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "color": "rgba(161, 192, 235, 0.62)",
+                  "height": 16.70625,
+                  "max": 100,
+                  "min": 20,
+                  "radius": 4.05,
+                  "track_color": "rgba(255, 255, 255, 0.10)",
+                  "type": "Bar",
+                  "value": {
+                    "$if": {
+                      "$bind": "system.metrics.temperature.available"
+                    },
+                    "else": 0,
+                    "then": {
+                      "$bind": "system.metrics.temperature.value"
+                    }
+                  },
+                  "width": 76.95
+                },
+                {
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "font_family": "Sans",
+                  "font_size": 12.825,
+                  "font_weight": 600,
+                  "height": 16.70625,
+                  "text": {
+                    "$format": {
+                      "available": {
+                        "$bind": "system.metrics.temperature.available"
+                      },
+                      "decimals": 0,
+                      "prefix": "T",
+                      "suffix": "°C",
+                      "value": {
+                        "$bind": "system.metrics.temperature.value"
+                      }
+                    }
+                  },
+                  "text_align": "center",
+                  "text_valign": "line",
+                  "type": "Text",
+                  "width": 76.95
+                }
+              ],
+              "height": 16.70625,
+              "justify": "center",
+              "type": "Stack",
+              "width": 76.95
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "color": "rgba(161, 192, 235, 0.62)",
+                  "height": 16.70625,
+                  "max": 100,
+                  "min": 0,
+                  "radius": 4.05,
+                  "track_color": "rgba(255, 255, 255, 0.10)",
+                  "type": "Bar",
+                  "value": {
+                    "$if": {
+                      "$bind": "system.metrics.cpu.available"
+                    },
+                    "else": 0,
+                    "then": {
+                      "$bind": "system.metrics.cpu.value"
+                    }
+                  },
+                  "width": 76.95
+                },
+                {
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "font_family": "Sans",
+                  "font_size": 12.825,
+                  "font_weight": 600,
+                  "height": 16.70625,
+                  "text": {
+                    "$format": {
+                      "available": {
+                        "$bind": "system.metrics.cpu.available"
+                      },
+                      "decimals": 0,
+                      "prefix": "C",
+                      "suffix": "%",
+                      "value": {
+                        "$bind": "system.metrics.cpu.value"
+                      }
+                    }
+                  },
+                  "text_align": "center",
+                  "text_valign": "line",
+                  "type": "Text",
+                  "width": 76.95
+                }
+              ],
+              "height": 16.70625,
+              "justify": "center",
+              "type": "Stack",
+              "width": 76.95
+            },
+            {
+              "align": "center",
+              "children": [
+                {
+                  "color": "rgba(161, 192, 235, 0.62)",
+                  "height": 16.70625,
+                  "max": 100,
+                  "min": 0,
+                  "radius": 4.05,
+                  "track_color": "rgba(255, 255, 255, 0.10)",
+                  "type": "Bar",
+                  "value": {
+                    "$if": {
+                      "$bind": "system.metrics.memory.available"
+                    },
+                    "else": 0,
+                    "then": {
+                      "$bind": "system.metrics.memory.value"
+                    }
+                  },
+                  "width": 76.95
+                },
+                {
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "font_family": "Sans",
+                  "font_size": 12.825,
+                  "font_weight": 600,
+                  "height": 16.70625,
+                  "text": {
+                    "$format": {
+                      "available": {
+                        "$bind": "system.metrics.memory.available"
+                      },
+                      "decimals": 0,
+                      "prefix": "M",
+                      "suffix": "%",
+                      "value": {
+                        "$bind": "system.metrics.memory.value"
+                      }
+                    }
+                  },
+                  "text_align": "center",
+                  "text_valign": "line",
+                  "type": "Text",
+                  "width": 76.95
+                }
+              ],
+              "height": 16.70625,
+              "justify": "center",
+              "type": "Stack",
+              "width": 76.95
             }
           ],
-          "height": {
-            "$bind": "system.osd.size"
-          },
+          "height": 89.1,
           "layout": "column",
-          "padding_x": {
-            "$bind": "system.osd.padding"
-          },
-          "padding_y": {
-            "$bind": "system.osd.padding"
-          },
-          "radius": {
-            "$bind": "system.osd.radius"
-          },
-          "spacing": {
-            "$bind": "system.osd.gap"
-          },
+          "padding_x": 6.075,
+          "padding_y": 6.075,
+          "radius": 17.55,
+          "spacing": 3.375,
           "type": "Panel",
-          "visible": {
-            "$bind": "system.osd.visible"
-          },
-          "width": {
-            "$bind": "system.osd.size"
-          }
+          "width": 89.1
         },
         {
           "align": "center",
@@ -207,7 +342,7 @@
               "$repeat": {
                 "as": "ws",
                 "source": {
-                  "$bind": "workspaces.osd.items"
+                  "$bind": "workspaces.items"
                 }
               },
               "action": {
@@ -224,26 +359,20 @@
               },
               "align": "center",
               "align_self": "stretch",
-              "background": {
-                "$bind": "ws.pill_bg"
-              },
+              "background": "rgba(255, 255, 255, 0.08)",
               "border_color": {
-                "$bind": "ws.border_color"
+                "$if": {
+                  "$bind": "ws.urgent"
+                },
+                "else": "rgba(255, 255, 255, 0.04)",
+                "then": "rgba(224, 108, 117, 1.0)"
               },
-              "border_width": {
-                "$bind": "ws.border_width"
-              },
+              "border_width": 1.35,
               "children": [
                 {
-                  "color": {
-                    "$bind": "workspaces.osd.text_color"
-                  },
-                  "font_family": {
-                    "$bind": "workspaces.osd.font_family"
-                  },
-                  "font_size": {
-                    "$bind": "workspaces.osd.num_px"
-                  },
+                  "color": "rgba(255, 255, 255, 0.92)",
+                  "font_family": "Sans",
+                  "font_size": 16.2,
                   "font_weight": 700,
                   "text": {
                     "$bind": "ws.label"
@@ -252,19 +381,10 @@
                   "type": "Text"
                 },
                 {
-                  "$if": {
-                    "$bind": "workspaces.osd.show_divider"
-                  },
                   "align_self": "stretch",
-                  "background": {
-                    "$bind": "ws.divider_color"
-                  },
-                  "height": {
-                    "$bind": "workspaces.osd.divider_width"
-                  },
-                  "radius": {
-                    "$bind": "workspaces.osd.divider_radius"
-                  },
+                  "background": "rgba(255, 255, 255, 0.221)",
+                  "height": 0.675,
+                  "radius": 0.3375,
                   "type": "Rectangle"
                 },
                 {
@@ -273,32 +393,22 @@
                 },
                 {
                   "$if": {
-                    "$bind": "ws.empty"
+                    "$not": {
+                      "$bind": "ws.windows"
+                    }
                   },
                   "align_self": "center",
-                  "background": {
-                    "$bind": "ws.empty_bg"
-                  },
-                  "border_color": {
-                    "$bind": "ws.empty_border"
-                  },
-                  "border_width": {
-                    "$bind": "ws.empty_border_width"
-                  },
-                  "height": {
-                    "$bind": "workspaces.osd.icon_l"
-                  },
-                  "radius": {
-                    "$bind": "ws.placeholder_radius"
-                  },
+                  "background": "rgba(255, 255, 255, 0.05)",
+                  "border_color": "rgba(255, 255, 255, 0.30)",
+                  "border_width": 1.485,
+                  "height": 47.52,
+                  "radius": 11.88,
                   "type": "Panel",
-                  "width": {
-                    "$bind": "ws.placeholder_w"
-                  }
+                  "width": 23.76
                 },
                 {
                   "$if": {
-                    "$bind": "ws.has_content"
+                    "$bind": "ws.windows"
                   },
                   "align": "center",
                   "align_self": "center",
@@ -306,6 +416,7 @@
                     {
                       "$repeat": {
                         "as": "win",
+                        "limit": 5,
                         "source": {
                           "$bind": "ws.windows"
                         }
@@ -321,89 +432,97 @@
                       },
                       "align": "center",
                       "background": {
-                        "$bind": "win.bg"
+                        "$if": {
+                          "$bind": "win.focused"
+                        },
+                        "else": "rgba(0, 0, 0, 0)",
+                        "then": "rgba(161, 192, 235, 0.24)"
                       },
-                      "border_color": {
-                        "$bind": "win.border_color"
-                      },
+                      "border_color": "rgba(161, 192, 235, 1.0)",
                       "border_width": {
-                        "$bind": "win.border_width"
+                        "$if": {
+                          "$bind": "win.focused"
+                        },
+                        "else": 0,
+                        "then": 1.62
                       },
                       "children": [
                         {
                           "$if": {
-                            "$bind": "win.has_icon"
+                            "$bind": "win.icon"
                           },
                           "fit": "contain",
-                          "height": {
-                            "$bind": "workspaces.osd.icon_l"
-                          },
+                          "height": 47.52,
                           "src": {
                             "$bind": "win.icon"
                           },
                           "type": "Image",
-                          "width": {
-                            "$bind": "workspaces.osd.icon_l"
-                          }
+                          "width": 47.52
                         },
                         {
                           "$if": {
-                            "$bind": "win.no_icon"
+                            "$not": {
+                              "$bind": "win.icon"
+                            }
                           },
                           "background": {
-                            "$bind": "win.fallback_bg"
+                            "$if": {
+                              "$bind": "win.minimized"
+                            },
+                            "else": "rgba(255, 255, 255, 0.22)",
+                            "then": "rgba(255, 255, 255, 0.12)"
                           },
-                          "height": {
-                            "$bind": "workspaces.osd.icon_l"
-                          },
-                          "radius": {
-                            "$bind": "workspaces.osd.fallback_radius"
-                          },
+                          "height": 47.52,
+                          "radius": 6.75,
                           "type": "Panel",
-                          "width": {
-                            "$bind": "workspaces.osd.icon_l"
-                          }
+                          "width": 47.52
                         }
                       ],
-                      "height": {
-                        "$bind": "workspaces.osd.icon_l"
-                      },
+                      "height": 47.52,
                       "justify": "center",
                       "opacity": {
-                        "$bind": "win.opacity"
+                        "$if": {
+                          "$bind": "win.focused"
+                        },
+                        "else": {
+                          "$if": {
+                            "$bind": "win.minimized"
+                          },
+                          "else": 1,
+                          "then": 0.45
+                        },
+                        "then": 1
                       },
-                      "radius": {
-                        "$bind": "workspaces.osd.focus_radius"
-                      },
+                      "radius": 10.8,
                       "type": "Stack",
-                      "width": {
-                        "$bind": "workspaces.osd.icon_l"
-                      }
+                      "width": 47.52
                     },
                     {
                       "$if": {
-                        "$bind": "ws.has_overflow"
+                        "$overflow_count": {
+                          "limit": 5,
+                          "source": {
+                            "$bind": "ws.windows"
+                          }
+                        }
                       },
-                      "color": {
-                        "$bind": "workspaces.osd.text_color"
-                      },
-                      "font_family": {
-                        "$bind": "workspaces.osd.font_family"
-                      },
-                      "font_size": {
-                        "$bind": "workspaces.osd.more_px"
-                      },
+                      "color": "rgba(255, 255, 255, 0.92)",
+                      "font_family": "Sans",
+                      "font_size": 14.85,
                       "font_weight": 400,
                       "text": {
-                        "$bind": "ws.overflow_text"
+                        "$overflow_text": {
+                          "limit": 5,
+                          "source": {
+                            "$bind": "ws.windows"
+                          }
+                        }
                       },
                       "text_align": "center",
                       "type": "Text"
                     }
                   ],
-                  "spacing": {
-                    "$bind": "workspaces.osd.item_gap"
-                  },
+                  "spacing": 6.75,
                   "type": "Row"
                 },
                 {
@@ -412,32 +531,26 @@
                 }
               ],
               "layout": "column",
-              "padding_x": {
-                "$bind": "workspaces.osd.pill_pad_x"
-              },
-              "padding_y": {
-                "$bind": "workspaces.osd.pill_pad_y"
-              },
-              "radius": {
-                "$bind": "workspaces.osd.pill_radius"
-              },
-              "spacing": {
-                "$bind": "workspaces.osd.num_gap"
-              },
+              "padding_x": 13.5,
+              "padding_y": 6.75,
+              "radius": 17.55,
+              "spacing": 2.7,
               "type": "Panel"
             }
           ],
-          "spacing": {
-            "$bind": "workspaces.osd.pill_gap"
-          },
+          "spacing": 8.1,
           "type": "Row",
           "visible": {
-            "$bind": "workspaces.osd.visible"
+            "$nonempty": {
+              "$bind": "workspaces.items"
+            }
           }
         },
         {
           "$if": {
-            "$bind": "tray.has_items"
+            "$nonempty": {
+              "$bind": "tray.items"
+            }
           },
           "align": "center",
           "children": [
@@ -455,97 +568,138 @@
         },
         {
           "action": {
-            "$bind": "tray.action"
+            "hide_osd": true,
+            "message": "tray\n",
+            "socket": "popup.sock"
           },
           "align": "start",
           "children": [
             {
-              "$repeat": {
-                "as": "col",
-                "source": {
-                  "$bind": "tray.columns"
-                }
-              },
               "children": [
                 {
                   "$repeat": {
-                    "as": "cell",
+                    "as": "item",
+                    "limit": 63,
                     "source": {
-                      "$bind": "col"
+                      "$bind": "tray.items"
                     }
                   },
                   "align": "center",
                   "background": {
-                    "$bind": "cell.bg"
+                    "$if": {
+                      "$eq": {
+                        "a": {
+                          "$bind": "item.status"
+                        },
+                        "b": "NeedsAttention"
+                      }
+                    },
+                    "else": "rgba(0, 0, 0, 0)",
+                    "then": "rgba(255, 107, 107, 0.22)"
                   },
                   "children": [
                     {
                       "$if": {
-                        "$bind": "cell.has_icon"
+                        "$bind": "item.icon"
                       },
                       "fit": "contain",
-                      "height": {
-                        "$bind": "tray.icon"
-                      },
+                      "height": 24.3,
                       "src": {
-                        "$bind": "cell.icon"
+                        "$bind": "item.icon"
                       },
                       "type": "Image",
-                      "width": {
-                        "$bind": "tray.icon"
-                      }
+                      "width": 24.3
                     },
                     {
                       "$if": {
-                        "$bind": "cell.is_text"
+                        "$not": {
+                          "$bind": "item.icon"
+                        }
                       },
                       "color": {
-                        "$bind": "cell.color"
+                        "$if": {
+                          "$eq": {
+                            "a": {
+                              "$bind": "item.status"
+                            },
+                            "b": "NeedsAttention"
+                          }
+                        },
+                        "else": "rgba(255, 255, 255, 0.65)",
+                        "then": "rgba(255, 107, 107, 1.0)"
                       },
-                      "font_family": {
-                        "$bind": "tray.font_family"
-                      },
-                      "font_size": {
-                        "$bind": "cell.font_size"
-                      },
+                      "font_family": "Sans",
+                      "font_size": 14.85,
                       "font_weight": 600,
                       "text": {
-                        "$bind": "cell.label"
+                        "$first_upper": {
+                          "$bind": "item.id"
+                        }
                       },
                       "text_align": "center",
                       "type": "Text"
                     }
                   ],
-                  "height": {
-                    "$bind": "tray.icon"
-                  },
+                  "height": 24.3,
                   "justify": "center",
-                  "radius": {
-                    "$bind": "cell.radius"
-                  },
+                  "radius": 5.4,
                   "type": "Stack",
-                  "width": {
-                    "$bind": "tray.icon"
-                  }
+                  "width": 24.3
+                },
+                {
+                  "$if": {
+                    "$overflow_count": {
+                      "limit": 63,
+                      "source": {
+                        "$bind": "tray.items"
+                      }
+                    }
+                  },
+                  "align": "center",
+                  "background": "rgba(255, 255, 255, 0.16)",
+                  "children": [
+                    {
+                      "color": "rgba(255, 255, 255, 0.65)",
+                      "font_family": "Sans",
+                      "font_size": 13.5,
+                      "font_weight": 600,
+                      "text": {
+                        "$overflow_text": {
+                          "limit": 63,
+                          "source": {
+                            "$bind": "tray.items"
+                          }
+                        }
+                      },
+                      "text_align": "center",
+                      "type": "Text"
+                    }
+                  ],
+                  "height": 24.3,
+                  "justify": "center",
+                  "radius": 5.4,
+                  "type": "Stack",
+                  "width": 24.3
                 }
               ],
-              "spacing": {
-                "$bind": "tray.gap"
-              },
-              "type": "Column"
+              "rows": 4,
+              "spacing": 5.4,
+              "type": "Grid"
             }
           ],
-          "spacing": {
-            "$bind": "tray.gap"
-          },
+          "spacing": 5.4,
           "type": "Row",
           "visible": {
-            "$bind": "tray.has_items"
+            "$nonempty": {
+              "$bind": "tray.items"
+            }
           }
         },
         {
           "$if": {
-            "$bind": "tray.has_items"
+            "$nonempty": {
+              "$bind": "tray.items"
+            }
           },
           "align": "center",
           "children": [
@@ -562,25 +716,29 @@
           "width": 12.15
         },
         {
-          "background": {
-            "$bind": "media.background"
-          },
+          "background": "rgba(255, 255, 255, 0.08)",
           "background_gradient": {
-            "$bind": "media.gradient"
+            "$gradient": {
+              "angle": 135,
+              "base": "rgb(18, 19, 24)",
+              "colors": {
+                "$bind": "media.palette"
+              },
+              "mix": 0.42,
+              "opacity": 0.92
+            }
           },
-          "border_color": {
-            "$bind": "media.border_color"
-          },
-          "border_width": {
-            "$bind": "media.border_width"
-          },
+          "border_color": "rgba(255, 255, 255, 0.04)",
+          "border_width": 1.35,
           "children": [
             {
               "align": "center",
               "children": [
                 {
                   "action": {
-                    "$bind": "media.action"
+                    "hide_osd": true,
+                    "message": "media\n",
+                    "socket": "popup.sock"
                   },
                   "align": "center",
                   "children": [
@@ -589,308 +747,194 @@
                         "$bind": "media.has_cover"
                       },
                       "fit": "cover",
-                      "height": {
-                        "$bind": "media.clock_d"
-                      },
-                      "radius": {
-                        "$bind": "media.cover_radius"
-                      },
+                      "height": 64.8,
+                      "radius": 13.5,
                       "src": {
                         "$bind": "media.art_path"
                       },
                       "type": "Image",
-                      "width": {
-                        "$bind": "media.clock_d"
-                      }
+                      "width": 64.8
                     },
                     {
                       "$if": {
                         "$bind": "media.has_cover"
                       },
-                      "background": {
-                        "$bind": "media.cover_overlay"
-                      },
-                      "height": {
-                        "$bind": "media.clock_d"
-                      },
-                      "radius": {
-                        "$bind": "media.cover_radius"
-                      },
+                      "background": "rgba(0, 0, 0, 0.28)",
+                      "height": 64.8,
+                      "radius": 13.5,
                       "type": "Rectangle",
-                      "width": {
-                        "$bind": "media.clock_d"
-                      }
+                      "width": 64.8
                     },
                     {
                       "$if": {
-                        "$bind": "media.no_cover"
+                        "$not": {
+                          "$bind": "media.has_cover"
+                        }
                       },
-                      "background": {
-                        "$bind": "media.clock_face_color"
-                      },
-                      "border_color": {
-                        "$bind": "media.clock_ring_color"
-                      },
-                      "border_width": {
-                        "$bind": "media.clock_ring_width"
-                      },
-                      "height": {
-                        "$bind": "media.clock_d"
-                      },
-                      "radius": {
-                        "$bind": "media.cover_radius"
-                      },
+                      "background": "rgba(255, 255, 255, 0.10)",
+                      "border_color": "rgba(255, 255, 255, 0.22)",
+                      "border_width": 1.35,
+                      "height": 64.8,
+                      "radius": 13.5,
                       "type": "Rectangle",
-                      "width": {
-                        "$bind": "media.clock_d"
-                      }
+                      "width": 64.8
                     },
                     {
-                      "$if": {
-                        "$bind": "media.show_clock"
-                      },
-                      "accent_color": {
-                        "$bind": "media.clock_second_color"
-                      },
-                      "color": {
-                        "$bind": "media.clock_hand_color"
-                      },
-                      "height": {
-                        "$bind": "media.clock_d"
-                      },
-                      "show_hands": {
-                        "$bind": "media.show_hands"
-                      },
-                      "show_second_hand": {
-                        "$bind": "media.show_second_hand"
-                      },
-                      "show_ticks": {
-                        "$bind": "media.show_ticks"
-                      },
-                      "track_color": {
-                        "$bind": "media.clock_tick_color"
-                      },
+                      "accent_color": "rgba(161, 192, 235, 1.0)",
+                      "color": "rgba(255, 255, 255, 0.96)",
+                      "height": 64.8,
+                      "show_hands": true,
+                      "show_second_hand": true,
+                      "show_ticks": true,
+                      "track_color": "rgba(255, 255, 255, 0.78)",
                       "type": "Clock",
-                      "width": {
-                        "$bind": "media.clock_d"
-                      }
+                      "width": 64.8
                     }
                   ],
-                  "height": {
-                    "$bind": "media.clock_d"
-                  },
+                  "height": 64.8,
                   "justify": "center",
                   "type": "Stack",
-                  "width": {
-                    "$bind": "media.clock_d"
-                  }
+                  "width": 64.8
                 },
                 {
-                  "$if": {
-                    "$bind": "media.show_text"
-                  },
                   "align": "start",
                   "children": [
                     {
                       "$if": {
-                        "$bind": "media.show_title"
+                        "$bind": "media.title"
                       },
-                      "color": {
-                        "$bind": "media.title_color"
-                      },
-                      "font_family": {
-                        "$bind": "media.font_family"
-                      },
-                      "font_size": {
-                        "$bind": "media.title_px"
-                      },
-                      "font_weight": {
-                        "$bind": "media.title_weight"
-                      },
+                      "color": "rgba(255, 255, 255, 0.92)",
+                      "font_family": "Sans",
+                      "font_size": 18.225,
+                      "font_weight": 600,
                       "text": {
                         "$bind": "media.title"
                       },
                       "text_align": "left",
                       "type": "Text",
-                      "width": {
-                        "$bind": "media.text_w"
-                      }
+                      "width": 197.1
                     },
                     {
                       "$if": {
-                        "$bind": "media.show_artist"
+                        "$bind": "media.artist"
                       },
-                      "color": {
-                        "$bind": "media.artist_color"
-                      },
-                      "font_family": {
-                        "$bind": "media.font_family"
-                      },
-                      "font_size": {
-                        "$bind": "media.artist_px"
-                      },
-                      "font_weight": {
-                        "$bind": "media.artist_weight"
-                      },
+                      "color": "rgba(255, 255, 255, 0.662)",
+                      "font_family": "Sans",
+                      "font_size": 15.525,
+                      "font_weight": 500,
                       "text": {
                         "$bind": "media.artist"
                       },
                       "text_align": "left",
                       "type": "Text",
-                      "width": {
-                        "$bind": "media.text_w"
-                      }
+                      "width": 197.1
                     },
                     {
                       "$if": {
-                        "$bind": "media.show_album"
+                        "$bind": "media.album"
                       },
-                      "color": {
-                        "$bind": "media.album_color"
-                      },
-                      "font_family": {
-                        "$bind": "media.font_family"
-                      },
-                      "font_size": {
-                        "$bind": "media.album_px"
-                      },
-                      "font_weight": {
-                        "$bind": "media.album_weight"
-                      },
+                      "color": "rgba(255, 255, 255, 0.478)",
+                      "font_family": "Sans",
+                      "font_size": 14.175,
+                      "font_weight": 400,
                       "text": {
                         "$bind": "media.album"
                       },
                       "text_align": "left",
                       "type": "Text",
-                      "width": {
-                        "$bind": "media.text_w"
-                      }
+                      "width": 197.1
                     },
                     {
-                      "$if": {
-                        "$bind": "media.show_progress"
-                      },
-                      "color": {
-                        "$bind": "media.progress_color"
-                      },
-                      "height": {
-                        "$bind": "media.progress_h"
-                      },
-                      "radius": {
-                        "$bind": "media.progress_radius"
-                      },
-                      "track_color": {
-                        "$bind": "media.progress_track"
-                      },
+                      "color": "rgba(161, 192, 235, 1.0)",
+                      "height": 4.05,
+                      "radius": 2.025,
+                      "track_color": "rgba(255, 255, 255, 0.18)",
                       "type": "Bar",
                       "value": {
                         "$bind": "media.progress"
                       },
-                      "width": {
-                        "$bind": "media.text_w"
-                      }
+                      "width": 197.1
                     },
                     {
-                      "$if": {
-                        "$bind": "media.show_status"
-                      },
-                      "color": {
-                        "$bind": "media.status_color"
-                      },
-                      "font_family": {
-                        "$bind": "media.font_family"
-                      },
-                      "font_size": {
-                        "$bind": "media.status_px"
-                      },
+                      "color": "rgba(255, 255, 255, 0.92)",
+                      "font_family": "Sans",
+                      "font_size": 12.15,
                       "font_weight": 600,
                       "text": {
-                        "$bind": "media.status_glyph"
+                        "$if": {
+                          "$eq": {
+                            "a": {
+                              "$bind": "media.status"
+                            },
+                            "b": "playing"
+                          }
+                        },
+                        "else": {
+                          "$if": {
+                            "$eq": {
+                              "a": {
+                                "$bind": "media.status"
+                              },
+                              "b": "paused"
+                            }
+                          },
+                          "else": "■",
+                          "then": "❚❚"
+                        },
+                        "then": "▶"
                       },
                       "text_align": "right",
                       "type": "Text",
-                      "width": {
-                        "$bind": "media.text_w"
-                      }
+                      "width": 197.1
                     }
                   ],
-                  "spacing": {
-                    "$bind": "media.row_gap"
-                  },
+                  "spacing": 5.4,
                   "type": "Column",
-                  "width": {
-                    "$bind": "media.text_w"
-                  }
+                  "visible": false,
+                  "width": 197.1
                 },
                 {
                   "$if": {
-                    "$bind": "media.show_visualizer"
+                    "$nonempty": {
+                      "$bind": "media.visualizer"
+                    }
                   },
                   "align": "center",
                   "children": [
                     {
-                      "align": "end",
-                      "children": [
-                        {
-                          "$repeat": {
-                            "as": "bar",
-                            "source": {
-                              "$bind": "media.visualizer"
-                            }
-                          },
-                          "background": {
-                            "$bind": "bar.color"
-                          },
-                          "height": {
-                            "$bind": "bar.height"
-                          },
-                          "radius": {
-                            "$bind": "bar.radius"
-                          },
-                          "type": "Rectangle",
-                          "width": {
-                            "$bind": "bar.width"
-                          }
-                        }
-                      ],
-                      "spacing": {
-                        "$bind": "media.visualizer_gap"
+                      "color": "rgba(161, 192, 235, 1.0)",
+                      "columns": 12,
+                      "height": 48.6,
+                      "min_fraction": 0.08,
+                      "spacing": 2.7,
+                      "type": "Levels",
+                      "values": {
+                        "$bind": "media.visualizer"
                       },
-                      "type": "Row"
+                      "width": 64.8
                     }
                   ],
-                  "height": {
-                    "$bind": "media.visualizer_h"
-                  },
+                  "height": 48.6,
                   "justify": "end",
                   "type": "Stack",
-                  "width": {
-                    "$bind": "media.visualizer_w"
-                  }
+                  "width": 64.8
                 }
               ],
-              "spacing": {
-                "$bind": "media.gap"
-              },
+              "spacing": 10.8,
               "type": "Row"
             }
           ],
           "layout": "row",
-          "padding_x": {
-            "$bind": "media.padding_x"
-          },
-          "padding_y": {
-            "$bind": "media.padding_y"
-          },
-          "radius": {
-            "$bind": "media.radius"
-          },
+          "padding_x": 8.1,
+          "padding_y": 6.75,
+          "radius": 17.55,
           "type": "Panel",
-          "visible": {
-            "$bind": "media.visible"
-          },
           "width": {
-            "$bind": "media.width"
+            "$if": {
+              "$bind": "media.has_media"
+            },
+            "else": 81.0,
+            "then": 156.6
           }
         }
       ],
