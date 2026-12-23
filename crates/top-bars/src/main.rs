@@ -24,6 +24,8 @@ struct RawFile {
     margin_top: f32,
     #[serde(default = "default_track_opacity")]
     track_opacity: f32,
+    #[serde(default = "default_dot_radius")]
+    dot_radius: f32,
     #[serde(default)]
     items: Vec<RawItem>,
 }
@@ -31,6 +33,7 @@ struct RawFile {
 fn default_gap() -> f32 { 4.0 }
 fn default_margin_top() -> f32 { 4.0 }
 fn default_track_opacity() -> f32 { 0.22 }
+fn default_dot_radius() -> f32 { 3.0 }
 
 #[derive(Deserialize, Clone)]
 struct RawItem {
@@ -38,6 +41,10 @@ struct RawItem {
     width: f32,
     #[serde(default = "default_color")]
     color: String,
+    #[serde(default)]
+    dot_left_color: Option<String>,
+    #[serde(default)]
+    dot_right_color: Option<String>,
     #[serde(default)]
     progress: f32,
 }
@@ -48,6 +55,8 @@ struct BarItem {
     length: f32,
     width: f32,
     color: Rgba,
+    dot_left_color: Rgba,
+    dot_right_color: Rgba,
     progress: f32,
 }
 
@@ -55,6 +64,7 @@ struct Bars {
     gap: f32,
     margin_top: f32,
     track_opacity: f32,
+    dot_radius: f32,
     items: Vec<BarItem>,
 }
 
@@ -65,11 +75,26 @@ impl Bars {
             .items
             .into_iter()
             .filter(|it| it.length > 0.0 && it.width > 0.0)
-            .map(|it| BarItem {
-                length: it.length.max(1.0),
-                width: it.width.max(1.0),
-                color: parse_color(&it.color).unwrap_or(Rgba::new(1.0, 1.0, 1.0, 1.0)),
-                progress: it.progress.clamp(0.0, 1.0),
+            .map(|it| {
+                let color = parse_color(&it.color).unwrap_or(Rgba::new(1.0, 1.0, 1.0, 1.0));
+                let dot_left_color = it
+                    .dot_left_color
+                    .as_deref()
+                    .and_then(parse_color)
+                    .unwrap_or(color);
+                let dot_right_color = it
+                    .dot_right_color
+                    .as_deref()
+                    .and_then(parse_color)
+                    .unwrap_or(color);
+                BarItem {
+                    length: it.length.max(1.0),
+                    width: it.width.max(1.0),
+                    color,
+                    dot_left_color,
+                    dot_right_color,
+                    progress: it.progress.clamp(0.0, 1.0),
+                }
             })
             .collect();
         if items.is_empty() {
@@ -79,15 +104,19 @@ impl Bars {
             gap: raw.gap.max(0.0),
             margin_top: raw.margin_top.max(0.0),
             track_opacity: raw.track_opacity.clamp(0.0, 1.0),
+            dot_radius: raw.dot_radius.max(0.0),
             items,
         })
     }
 
     fn dimensions(&self) -> (f32, f32) {
         let n = self.items.len();
+        let pad = self.dot_radius;
         let total_w: f32 = self.items.iter().map(|i| i.length).sum::<f32>()
-            + self.gap * n.saturating_sub(1) as f32;
-        let max_h = self.items.iter().map(|i| i.width).fold(0.0f32, f32::max);
+            + self.gap * n.saturating_sub(1) as f32
+            + 2.0 * pad;
+        let max_w = self.items.iter().map(|i| i.width).fold(0.0f32, f32::max);
+        let max_h = max_w.max(2.0 * pad);
         (total_w.ceil().max(1.0), max_h.ceil().max(1.0))
     }
 }
@@ -275,7 +304,7 @@ impl App {
         let Some(bars) = self.bars.as_ref() else {
             return;
         };
-        let left = ((w as f32) - (bars.dimensions().0)).max(0.0) * 0.5;
+        let left = bars.dot_radius;
         let mut x = left;
         for item in &bars.items {
             let y = ((h as f32) - item.width) * 0.5;
@@ -286,6 +315,12 @@ impl App {
             if fw > 0.01 {
                 let fr = radius.min(fw * 0.5);
                 canvas.fill_round_rect(x, y, fw.max(1.0), item.width, fr, item.color);
+            }
+            if bars.dot_radius > 0.0 {
+                let cy = h as f32 * 0.5;
+                let r = bars.dot_radius.min(h as f32 * 0.5);
+                canvas.fill_circle(x, cy, r, item.dot_left_color);
+                canvas.fill_circle(x + item.length, cy, r, item.dot_right_color);
             }
             x += item.length + bars.gap;
         }
