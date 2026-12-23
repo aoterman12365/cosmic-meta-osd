@@ -1,0 +1,30 @@
+{
+  "colors": {
+    "text": "rgba(255, 255, 255, 0.62)",
+    "flags": "rgba(255, 95, 109, 0.95)",
+    "accent": "#7aa2f7"
+  },
+  "styles": {
+    "bar.text": {
+      "color": "text",
+      "font_family": "Sans",
+      "font_size": 12,
+      "font_weight": 600
+    },
+    "bar.clock": {
+      "color": "text",
+      "font_family": "Sans",
+      "font_size": 12,
+      "font_weight": 600
+    }
+  },
+  "skins": {
+    "island.center": {
+      "image": "skin.png",
+      "scale": 2,
+      "slice": { "left": 16, "right": 16, "top": 16, "bottom": 16 },
+      "content_insets": { "left": 14, "right": 14, "top": 8, "bottom": 8 },
+      "outsets": { "left": 4, "right": 4, "top": 4, "bottom": 4 }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "root": {
+    "type": "Panel",
+    "skin": "island.center",
+    "children": [
+      {
+        "type": "Row",
+        "spacing": 10,
+        "align": "center",
+        "children": [
+          { "type": "Text", "text": "", "style": "bar.text" },
+          { "type": "Text", "text": "18:52", "style": "bar.clock" },
+          { "type": "Text", "text": "1", "style": "bar.text" },
+          {
+            "type": "Dots",
+            "rows": 3,
+            "columns": 1,
+            "dot_radius": 2,
+            "dot_gap": 2,
+            "mask": 2,
+            "color": "flags"
+          }
+        ]
+      }
+    ]
+  }
+}

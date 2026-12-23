@@ -9,6 +9,7 @@ members = [
   "crates/widget-tray",
   "crates/osd-bar",
   "crates/workspace-empty",
+  "crates/meta-ui",
   "crates/meta-shell",
   "crates/top-bars",
   "tools/text-glass-lab",
@@ -40,6 +41,7 @@ widget-system = { path = "crates/widget-system" }
 widget-tray = { path = "crates/widget-tray" }
 osd-bar = { path = "crates/osd-bar" }
 workspace-empty = { path = "crates/workspace-empty" }
+meta-ui = { path = "crates/meta-ui" }
 
 [profile.release]
 opt-level = 2
