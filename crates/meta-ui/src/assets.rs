@@ -36,10 +36,31 @@ struct ImageKey {
     fit: u8,
 }
 
+const IMAGE_BYTES_BUDGET: usize = 12 * 1024 * 1024;
+const IMAGE_MAX_ENTRIES: usize = 32;
+const PIXMAP_BYTES_BUDGET: usize = 8 * 1024 * 1024;
+const PIXMAP_MAX_ENTRIES: usize = 64;
+
+struct CachedImage {
+    image: Option<Arc<RgbaImage>>,
+    bytes: usize,
+    tick: u64,
+}
+
+struct CachedPixmap {
+    pix: Option<Pixmap>,
+    bytes: usize,
+    tick: u64,
+}
+
 pub struct AssetStore {
-    images: HashMap<PathBuf, Option<Arc<RgbaImage>>>,
+    images: HashMap<PathBuf, CachedImage>,
     slices: HashMap<SliceKey, Option<SkinSlices>>,
-    image_cache: HashMap<ImageKey, Option<Pixmap>>,
+    image_cache: HashMap<ImageKey, CachedPixmap>,
+    image_tick: u64,
+    image_bytes: usize,
+    pixmap_tick: u64,
+    pixmap_bytes: usize,
 }
 
 impl Default for AssetStore {
@@ -54,6 +75,10 @@ impl AssetStore {
             images: HashMap::new(),
             slices: HashMap::new(),
             image_cache: HashMap::new(),
+            image_tick: 0,
+            image_bytes: 0,
+            pixmap_tick: 0,
+            pixmap_bytes: 0,
         }
     }
 
@@ -61,18 +86,74 @@ impl AssetStore {
         self.images.clear();
         self.slices.clear();
         self.image_cache.clear();
+        self.image_tick = 0;
+        self.image_bytes = 0;
+        self.pixmap_tick = 0;
+        self.pixmap_bytes = 0;
+    }
+
+    fn evict_images(&mut self, keep: &PathBuf) {
+        while self.images.len() > 1
+            && (self.image_bytes > IMAGE_BYTES_BUDGET || self.images.len() > IMAGE_MAX_ENTRIES)
+        {
+            let victim = self
+                .images
+                .iter()
+                .filter(|(path, _)| *path != keep)
+                .min_by_key(|(_, entry)| entry.tick)
+                .map(|(path, _)| path.clone());
+            let Some(victim) = victim else {
+                break;
+            };
+            if let Some(removed) = self.images.remove(&victim) {
+                self.image_bytes = self.image_bytes.saturating_sub(removed.bytes);
+            }
+        }
+    }
+
+    fn evict_pixmaps(&mut self, keep: &ImageKey) {
+        while self.image_cache.len() > 1
+            && (self.pixmap_bytes > PIXMAP_BYTES_BUDGET
+                || self.image_cache.len() > PIXMAP_MAX_ENTRIES)
+        {
+            let victim = self
+                .image_cache
+                .iter()
+                .filter(|(key, _)| *key != keep)
+                .min_by_key(|(_, entry)| entry.tick)
+                .map(|(key, _)| key.clone());
+            let Some(victim) = victim else {
+                break;
+            };
+            if let Some(removed) = self.image_cache.remove(&victim) {
+                self.pixmap_bytes = self.pixmap_bytes.saturating_sub(removed.bytes);
+            }
+        }
     }
 
     fn load_image(&mut self, theme: &Theme, src: &str) -> Option<Arc<RgbaImage>> {
         let path = theme.resolve_asset(src);
-        if let Some(entry) = self.images.get(&path) {
-            return entry.clone();
+        if let Some(entry) = self.images.get_mut(&path) {
+            self.image_tick += 1;
+            entry.tick = self.image_tick;
+            return entry.image.clone();
         }
         let rgba = fs::read(&path)
             .ok()
             .and_then(|bytes| image::load_from_memory(&bytes).ok())
             .map(|img| Arc::new(img.to_rgba8()));
-        self.images.insert(path, rgba.clone());
+        let bytes = rgba.as_ref().map(|img| img.as_raw().len()).unwrap_or(0);
+        self.image_tick += 1;
+        self.images.insert(
+            path.clone(),
+            CachedImage {
+                image: rgba.clone(),
+                bytes,
+                tick: self.image_tick,
+            },
+        );
+        self.image_bytes += bytes;
+        self.evict_images(&path);
         rgba
     }
 
@@ -212,12 +293,23 @@ impl AssetStore {
                 .load_image(theme, src)
                 .and_then(|rgba| render_image(&rgba, target_w, target_h, fit))
                 .and_then(|rgba| rgba_image_to_pixmap(&rgba));
-            self.image_cache.insert(key.clone(), pix);
-            if self.image_cache.len() > 128 {
-                self.image_cache.retain(|k, _| k == &key);
-            }
+            let bytes = pix.as_ref().map(|p| p.data().len()).unwrap_or(0);
+            self.pixmap_tick += 1;
+            self.image_cache.insert(
+                key.clone(),
+                CachedPixmap {
+                    pix,
+                    bytes,
+                    tick: self.pixmap_tick,
+                },
+            );
+            self.pixmap_bytes += bytes;
+            self.evict_pixmaps(&key);
+        } else if let Some(entry) = self.image_cache.get_mut(&key) {
+            self.pixmap_tick += 1;
+            entry.tick = self.pixmap_tick;
         }
-        let Some(Some(pix)) = self.image_cache.get(&key) else {
+        let Some(CachedPixmap { pix: Some(pix), .. }) = self.image_cache.get(&key) else {
             return false;
         };
         let px = ((origin.0 + rect.x) * canvas.scale).round() as i32;

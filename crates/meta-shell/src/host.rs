@@ -189,8 +189,17 @@ impl App {
         };
         let w = self.req_w.max(8) as f32;
         let h = self.req_h.max(8) as f32;
-        let Some(mut canvas) = Canvas::new(w, h) else {
-            return;
+        let expected_pw = (w * RENDER_SCALE as f32).ceil().max(8.0) as u32;
+        let expected_ph = (h * RENDER_SCALE as f32).ceil().max(8.0) as u32;
+        let mut canvas = match self.osd_canvas.take() {
+            Some((cw, ch, mut canvas)) if cw == expected_pw && ch == expected_ph => {
+                canvas.clear();
+                canvas
+            }
+            _ => match Canvas::new(w, h) {
+                Some(canvas) => canvas,
+                None => return,
+            },
         };
         let vb = tree.visual_bounds;
         let origin = (-vb.x, -vb.y);
@@ -201,6 +210,7 @@ impl App {
         let stride = pw * 4;
         let size = (stride * ph) as usize;
         canvas.to_argb8888(&mut self.argb_buf);
+        self.osd_canvas = Some((pw, ph, canvas));
         if self.argb_buf.len() != size {
             return;
         }

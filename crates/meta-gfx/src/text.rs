@@ -1,10 +1,10 @@
 use crate::color::Rgba;
 use crate::render::{Canvas, RENDER_SCALE};
 use cosmic_text::{
-    Attrs, Buffer, Color, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping,
-    SwashCache, Weight,
+    fontdb, Attrs, Buffer, Color, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics,
+    Shaping, SwashCache, Weight,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tiny_skia::Pixmap;
 
 pub const WEIGHT_NORMAL: u16 = 400;
@@ -31,10 +31,16 @@ struct DrawKey {
     color: [u8; 4],
 }
 
+const MEASURE_CACHE_MAX: usize = 512;
+const DRAW_CACHE_MAX: usize = 128;
+const DRAW_CACHE_BYTES_BUDGET: usize = 6 * 1024 * 1024;
+
 struct DrawCacheEntry {
     pixmap: Option<Pixmap>,
     off_x: i32,
     off_y: i32,
+    bytes: usize,
+    tick: u64,
 }
 
 pub struct TextEngine {
@@ -42,14 +48,14 @@ pub struct TextEngine {
     cache: SwashCache,
     measure_cache: HashMap<MeasureKey, (f32, f32)>,
     draw_cache: HashMap<DrawKey, DrawCacheEntry>,
+    draw_cache_bytes: usize,
+    draw_tick: u64,
     pub scale: f32,
 }
 
 impl TextEngine {
     pub fn new() -> Self {
-        let mut font_system = FontSystem::new();
-        // cosmic-text defaults generic sans-serif to "Open Sans". On many NixOS
-        // systems that font is absent, so pick an installed family as fallback.
+        let mut font_system = Self::new_filtered_font_system();
         let preferred = [
             "Sarasa UI J",
             "Sarasa Gothic SC",
@@ -62,14 +68,14 @@ impl TextEngine {
         let mut chosen: Option<String> = None;
         {
             let db = font_system.db();
-            'outer: for pref in preferred {
-                for face in db.faces() {
-                    for (family, _) in &face.families {
-                        if family.eq_ignore_ascii_case(pref) {
-                            chosen = Some(family.clone());
-                            break 'outer;
-                        }
-                    }
+            for pref in preferred {
+                if db.faces().any(|face| {
+                    face.families
+                        .iter()
+                        .any(|(family, _)| family.eq_ignore_ascii_case(pref))
+                }) {
+                    chosen = Some(pref.to_string());
+                    break;
                 }
             }
         }
@@ -81,8 +87,58 @@ impl TextEngine {
             cache: SwashCache::new(),
             measure_cache: HashMap::new(),
             draw_cache: HashMap::new(),
+            draw_cache_bytes: 0,
+            draw_tick: 0,
             scale: RENDER_SCALE as f32,
         }
+    }
+
+    fn new_filtered_font_system() -> FontSystem {
+        // Avoid scanning/loading every installed font on large font sets. Resolve
+        // the small set of families we actually use via fontconfig and load just
+        // those files into a dedicated fontdb. Fall back to cosmic-text's full
+        // system scan when fontconfig/fc-match is unavailable.
+        let mut db = fontdb::Database::new();
+        let mut seen = HashSet::new();
+        for query in [
+            "Sarasa UI J:weight=regular",
+            "Sarasa UI J:weight=demibold",
+            "Sarasa UI J:weight=bold",
+            "Noto Sans",
+            "Noto Sans Mono",
+            "Noto Sans Symbols",
+            "Noto Sans Symbols2",
+            "Noto Color Emoji",
+            "Maple Mono NL NF CN:weight=regular",
+            "Maple Mono NL NF CN:weight=demibold",
+            "DejaVu Sans",
+        ] {
+            let Ok(out) = std::process::Command::new("fc-match")
+                .args(["-f", "%{file}\n", query])
+                .output()
+            else {
+                continue;
+            };
+            if !out.status.success() {
+                continue;
+            }
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if path.is_empty() || !seen.insert(path.clone()) {
+                continue;
+            }
+            let _ = db.load_font_file(&path);
+        }
+        if db.is_empty() {
+            return FontSystem::new();
+        }
+        db.set_monospace_family("Maple Mono NL NF CN");
+        let locale = std::env::var("LC_ALL")
+            .or_else(|_| std::env::var("LANG"))
+            .ok()
+            .and_then(|s| s.split('.').next().map(|x| x.replace('_', "-")))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "en-US".to_string());
+        FontSystem::new_with_locale_and_db(locale, db)
     }
 
     fn family<'a>(family: &'a str) -> Family<'a> {
@@ -142,7 +198,7 @@ impl TextEngine {
             total_h = line_height;
         }
         let result = (max_w / self.scale, total_h / self.scale);
-        if self.measure_cache.len() > 512 {
+        if self.measure_cache.len() > MEASURE_CACHE_MAX {
             self.measure_cache.clear();
         }
         self.measure_cache.insert(key, result);
@@ -180,10 +236,10 @@ impl TextEngine {
         };
         if !self.draw_cache.contains_key(&key) {
             let entry = self.render_text_pixmap(text, size, weight, family, color_u8, max_width);
-            if self.draw_cache.len() > 512 {
-                self.draw_cache.clear();
-            }
-            self.draw_cache.insert(key.clone(), entry);
+            self.insert_draw_cache(key.clone(), entry);
+        } else if let Some(entry) = self.draw_cache.get_mut(&key) {
+            self.draw_tick += 1;
+            entry.tick = self.draw_tick;
         }
         let dest_x = (x * self.scale).round() as i32;
         let dest_y = (y * self.scale).round() as i32;
@@ -218,10 +274,10 @@ impl TextEngine {
         };
         if !self.draw_cache.contains_key(&key) {
             let entry = self.render_text_pixmap(text, size, weight, family, [255, 255, 255, 255], None);
-            if self.draw_cache.len() > 512 {
-                self.draw_cache.clear();
-            }
-            self.draw_cache.insert(key.clone(), entry);
+            self.insert_draw_cache(key.clone(), entry);
+        } else if let Some(entry) = self.draw_cache.get_mut(&key) {
+            self.draw_tick += 1;
+            entry.tick = self.draw_tick;
         }
         let entry = self.draw_cache.get(&key)?;
         let pix = entry.pixmap.as_ref()?;
@@ -231,6 +287,34 @@ impl TextEngine {
             entry.off_x as f32 / self.scale,
             entry.off_y as f32 / self.scale,
         ))
+    }
+
+    fn insert_draw_cache(&mut self, key: DrawKey, entry: DrawCacheEntry) {
+        self.draw_tick += 1;
+        let mut entry = entry;
+        entry.tick = self.draw_tick;
+        if let Some(old) = self.draw_cache.remove(&key) {
+            self.draw_cache_bytes = self.draw_cache_bytes.saturating_sub(old.bytes);
+        }
+        self.draw_cache_bytes += entry.bytes;
+        self.draw_cache.insert(key.clone(), entry);
+        while self.draw_cache.len() > 1
+            && (self.draw_cache.len() > DRAW_CACHE_MAX
+                || self.draw_cache_bytes > DRAW_CACHE_BYTES_BUDGET)
+        {
+            let victim = self
+                .draw_cache
+                .iter()
+                .filter(|(k, _)| **k != key)
+                .min_by_key(|(_, e)| e.tick)
+                .map(|(k, _)| k.clone());
+            let Some(victim) = victim else {
+                break;
+            };
+            if let Some(removed) = self.draw_cache.remove(&victim) {
+                self.draw_cache_bytes = self.draw_cache_bytes.saturating_sub(removed.bytes);
+            }
+        }
     }
 
     fn render_text_pixmap(
@@ -271,6 +355,8 @@ impl TextEngine {
                 pixmap: None,
                 off_x: 0,
                 off_y: 0,
+                bytes: 0,
+                tick: 0,
             };
         }
         let mut min_x = i32::MAX;
@@ -290,6 +376,8 @@ impl TextEngine {
                 pixmap: None,
                 off_x: 0,
                 off_y: 0,
+                bytes: 0,
+                tick: 0,
             };
         };
         {
@@ -319,10 +407,13 @@ impl TextEngine {
                 data[idx + 3] = (oa * 255.0).round().clamp(0.0, 255.0) as u8;
             }
         }
+        let bytes = pixmap.data().len();
         DrawCacheEntry {
             pixmap: Some(pixmap),
             off_x: min_x,
             off_y: min_y,
+            bytes,
+            tick: 0,
         }
     }
 

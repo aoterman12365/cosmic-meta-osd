@@ -153,6 +153,7 @@ struct App {
     config_check_at: i64,
     visible: bool,
     osd_layout: Option<LayoutTree>,
+    osd_canvas: Option<(u32, u32, Canvas)>,
     osd_tick_at: i64,
     // Wayland
     conn: Connection,
@@ -341,6 +342,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         config_check_at: 0,
         visible: false,
         osd_layout: None,
+        osd_canvas: None,
         osd_tick_at: 0,
         conn,
         compositor,
