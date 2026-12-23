@@ -10,7 +10,9 @@ language, window management or text input.
 - Containers: `Row`, `Column`, `Stack`, `Panel`
 - Content: `Text`, `Image`, `Bar`, `Dots`, `Rectangle`, `Spacer`
 - Styles: colors/tokens, font, padding, spacing, align/justify, grow, opacity,
-  radius, border
+  radius, border, reserved text `slots`
+- Center-anchor layout: a `Row` with `center_symmetric: true` centers the child
+  marked `anchor_center` and makes the row symmetric around it
 - Skins: nine-slice PNG/JPEG backgrounds with `slice`, `content_insets`,
   `outsets`, `scale`, and per-state image/opacity overrides
 - Actions: a string `action` id per node, with `LayoutTree::hit_test`
@@ -48,6 +50,11 @@ Any node can have `id`, `style`, `action`, `visible`, `opacity`, and style
 overrides. `Panel` defaults to `Stack` layout; set `"layout": "row"` or
 `"layout": "column"` to change it. `Row`/`Column`/`Stack` have fixed layout
 modes.
+
+For the center island, mark the clock text with `anchor_center: true` and set
+`center_symmetric: true` on the parent `Row`. A `Text` node with `slots: 5`
+reserves at least the width of five `"0"` digits while keeping the text
+centered in that slot.
 
 ## Theme and skins
 
