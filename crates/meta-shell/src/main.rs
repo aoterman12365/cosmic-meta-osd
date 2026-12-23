@@ -4,6 +4,7 @@ use osd_core::render::{Canvas, RENDER_SCALE};
 use osd_core::{
     monotonic_ms, read_file_limited, OsdConfig, RuntimePaths, RuntimeState, STATE_STALE_MS,
 };
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs;
 use std::io::{Read, Write};
@@ -28,7 +29,7 @@ const BAR_SIDE_LEFT: usize = 0;
 const BAR_SIDE_RIGHT: usize = 2;
 
 mod wayland;
-use wayland::{BarHotspot, BarIslandSurface, PointerTarget, ShmBuffer, TopBarsSurface};
+use wayland::{BarHotspot, BarIslandSurface, HostedSpec, HostedSurface, PointerTarget, ShmBuffer};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -253,9 +254,9 @@ struct App {
     bar_hotspot: Option<BarHotspot>,
     bar_visible: bool,
     bar_dirty: bool,
-    top_bars: TopBarsSurface,
-    top_bars_layout: Option<LayoutTree>,
-    top_bars_dirty: bool,
+    hosted_surfaces: HashMap<String, HostedSurface>,
+    hosted_layouts: HashMap<String, LayoutTree>,
+    hosted_dirty: bool,
     fullscreen_check_at: i64,
     output_w: f32,
     output_mode_w: f32,
@@ -490,63 +491,101 @@ impl App {
         }
     }
 
-    fn destroy_top_bars_surface(&mut self) {
-        if let Some(ls) = self.top_bars.layer_surface.take() {
-            ls.destroy();
+    fn destroy_hosted_surface(&mut self, name: &str) {
+        if let Some(hs) = self.hosted_surfaces.get_mut(name) {
+            if let Some(ls) = hs.layer_surface.take() {
+                ls.destroy();
+            }
+            if let Some(surface) = hs.surface.take() {
+                surface.destroy();
+            }
+            hs.configured = false;
+            hs.closed = false;
+            hs.req_w = 0;
+            hs.req_h = 0;
         }
-        if let Some(surface) = self.top_bars.surface.take() {
-            surface.destroy();
-        }
-        self.top_bars.configured = false;
-        self.top_bars.closed = false;
-        self.top_bars.req_w = 0;
-        self.top_bars.req_h = 0;
     }
 
-    fn create_top_bars_surface(&mut self, qh: &QueueHandle<Self>, w: u32, h: u32) {
-        self.destroy_top_bars_surface();
+    fn create_hosted_surface(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        name: &str,
+        w: u32,
+        h: u32,
+        spec: HostedSpec,
+    ) {
+        self.destroy_hosted_surface(name);
         let surface = self.compositor.create_surface(qh, ());
         surface.set_buffer_scale(RENDER_SCALE as i32);
+        let layer = match spec.layer {
+            0 => zwlr_layer_shell_v1::Layer::Background,
+            1 => zwlr_layer_shell_v1::Layer::Bottom,
+            2 => zwlr_layer_shell_v1::Layer::Top,
+            _ => zwlr_layer_shell_v1::Layer::Overlay,
+        };
         let ls = self.layer_shell.get_layer_surface(
             &surface,
             None,
-            zwlr_layer_shell_v1::Layer::Overlay,
-            "meta-shell-top-bars".into(),
+            layer,
+            spec.namespace.clone().into(),
             qh,
             (),
         );
-        ls.set_anchor(zwlr_layer_surface_v1::Anchor::Top);
-        ls.set_margin(0, 0, 0, 0);
-        ls.set_exclusive_zone(0);
+        let mut anchor = zwlr_layer_surface_v1::Anchor::empty();
+        if spec.anchor.0 {
+            anchor |= zwlr_layer_surface_v1::Anchor::Top;
+        }
+        if spec.anchor.1 {
+            anchor |= zwlr_layer_surface_v1::Anchor::Bottom;
+        }
+        if spec.anchor.2 {
+            anchor |= zwlr_layer_surface_v1::Anchor::Left;
+        }
+        if spec.anchor.3 {
+            anchor |= zwlr_layer_surface_v1::Anchor::Right;
+        }
+        ls.set_anchor(anchor);
+        ls.set_margin(
+            spec.margin.0,
+            spec.margin.1,
+            spec.margin.2,
+            spec.margin.3,
+        );
+        ls.set_exclusive_zone(spec.exclusive_zone);
         ls.set_keyboard_interactivity(
             zwlr_layer_surface_v1::KeyboardInteractivity::None,
         );
         ls.set_size(w, h);
         let region = self.compositor.create_region(qh, ());
+        if spec.input_full {
+            region.add(0, 0, w as i32, h as i32);
+        }
         surface.set_input_region(Some(&region));
         region.destroy();
         surface.commit();
-        self.top_bars.surface = Some(surface);
-        self.top_bars.layer_surface = Some(ls);
-        self.top_bars.req_w = w;
-        self.top_bars.req_h = h;
-        self.top_bars.configured = false;
-        self.top_bars.closed = false;
+        let entry = self.hosted_surfaces.entry(name.to_string()).or_default();
+        entry.surface = Some(surface);
+        entry.layer_surface = Some(ls);
+        entry.req_w = w;
+        entry.req_h = h;
+        entry.configured = false;
+        entry.closed = false;
+        entry.spec = Some(spec);
         let _ = self.conn.flush();
     }
 
-    fn render_top_bars(&mut self, qh: &QueueHandle<Self>) {
-        let Some(tree) = self.top_bars_layout.clone() else {
+    fn render_hosted_surface(&mut self, qh: &QueueHandle<Self>, name: &str) {
+        let Some(tree) = self.hosted_layouts.get(name).cloned() else {
             return;
         };
-        if self.top_bars.surface.is_none()
-            || !self.top_bars.configured
-            || self.top_bars.closed
-        {
+        let Some(hs) = self.hosted_surfaces.get(name) else {
+            return;
+        };
+        if hs.surface.is_none() || !hs.configured || hs.closed {
             return;
         }
-        let w = self.top_bars.req_w.max(8) as f32;
-        let h = self.top_bars.req_h.max(8) as f32;
+        let w = hs.req_w.max(8) as f32;
+        let h = hs.req_h.max(8) as f32;
         let Some(mut canvas) = Canvas::new(w, h) else {
             return;
         };
@@ -563,7 +602,11 @@ impl App {
         };
         let buffer = buf.buffer.clone();
         self.buffers.push(buf);
-        if let Some(surface) = &self.top_bars.surface {
+        if let Some(surface) = self
+            .hosted_surfaces
+            .get(name)
+            .and_then(|hs| hs.surface.as_ref())
+        {
             surface.attach(Some(&buffer), 0, 0);
             surface.damage_buffer(0, 0, pw as i32, ph as i32);
             surface.commit();
@@ -571,35 +614,110 @@ impl App {
         }
     }
 
-    fn sync_top_bars(&mut self, qh: &QueueHandle<Self>) {
-        if self.top_bars.closed {
-            self.destroy_top_bars_surface();
-        }
-        let Some(spec) = self.surface_spec("top-bars") else {
-            self.top_bars_layout = None;
-            self.destroy_top_bars_surface();
+    fn sync_hosted_surfaces(&mut self, qh: &QueueHandle<Self>) {
+        let Some(template) = self.ui_template.as_ref() else {
+            let names: Vec<String> = self.hosted_surfaces.keys().cloned().collect();
+            for name in names {
+                self.destroy_hosted_surface(&name);
+            }
+            self.hosted_surfaces.clear();
+            self.hosted_layouts.clear();
             return;
         };
-        let tree = self.ui_runtime.layout(&spec, UiSize::default());
-        let vb = tree.visual_bounds;
-        if tree.root.rect.w <= 0.0 || tree.root.rect.h <= 0.0 || vb.w <= 0.0 || vb.h <= 0.0 {
-            self.top_bars_layout = None;
-            self.destroy_top_bars_surface();
-            return;
+        let names = template.hosted_surface_names();
+        let stale: Vec<String> = self
+            .hosted_surfaces
+            .keys()
+            .filter(|name| !names.iter().any(|n| n == *name))
+            .cloned()
+            .collect();
+        for name in stale {
+            self.destroy_hosted_surface(&name);
+            self.hosted_surfaces.remove(&name);
+            self.hosted_layouts.remove(&name);
         }
-        let w = vb.w.ceil().max(8.0) as u32;
-        let h = vb.h.ceil().max(8.0) as u32;
-        self.top_bars_layout = Some(tree);
-        if self.top_bars.surface.is_none()
-            || self.top_bars.closed
-            || self.top_bars.req_w != w
-            || self.top_bars.req_h != h
-        {
-            self.create_top_bars_surface(qh, w, h);
-            return;
-        }
-        if self.top_bars.configured {
-            self.render_top_bars(qh);
+
+        for name in names {
+            if self
+                .hosted_surfaces
+                .get(&name)
+                .map(|hs| hs.closed)
+                .unwrap_or(false)
+            {
+                self.destroy_hosted_surface(&name);
+            }
+            let Some(decl) = self
+                .ui_template
+                .as_ref()
+                .and_then(|t| t.surface_decl(&name))
+            else {
+                continue;
+            };
+            let spec = HostedSpec {
+                namespace: decl.namespace.clone().unwrap_or_else(|| name.clone()),
+                anchor: (
+                    decl.anchor_top,
+                    decl.anchor_bottom,
+                    decl.anchor_left,
+                    decl.anchor_right,
+                ),
+                margin: (
+                    decl.margin_top.round() as i32,
+                    decl.margin_right.round() as i32,
+                    decl.margin_bottom.round() as i32,
+                    decl.margin_left.round() as i32,
+                ),
+                exclusive_zone: decl.exclusive_zone,
+                layer: match decl.layer.as_str() {
+                    "background" => 0,
+                    "bottom" => 1,
+                    "top" => 2,
+                    _ => 3,
+                },
+                input_full: decl.input == "full",
+            };
+            let Some(surface_spec) = self.surface_spec(&name) else {
+                self.hosted_layouts.remove(&name);
+                self.destroy_hosted_surface(&name);
+                continue;
+            };
+            let tree = self.ui_runtime.layout(&surface_spec, UiSize::default());
+            let vb = tree.visual_bounds;
+            if tree.root.rect.w <= 0.0
+                || tree.root.rect.h <= 0.0
+                || vb.w <= 0.0
+                || vb.h <= 0.0
+            {
+                self.hosted_layouts.remove(&name);
+                self.destroy_hosted_surface(&name);
+                continue;
+            }
+            let w = vb.w.ceil().max(8.0) as u32;
+            let h = vb.h.ceil().max(8.0) as u32;
+            self.hosted_layouts.insert(name.clone(), tree);
+            let need_create = self
+                .hosted_surfaces
+                .get(&name)
+                .map(|hs| {
+                    hs.surface.is_none()
+                        || hs.closed
+                        || hs.req_w != w
+                        || hs.req_h != h
+                        || hs.spec.as_ref() != Some(&spec)
+                })
+                .unwrap_or(true);
+            if need_create {
+                self.create_hosted_surface(qh, &name, w, h, spec);
+                continue;
+            }
+            if self
+                .hosted_surfaces
+                .get(&name)
+                .map(|hs| hs.configured)
+                .unwrap_or(false)
+            {
+                self.render_hosted_surface(qh, &name);
+            }
         }
     }
 
@@ -650,7 +768,7 @@ impl App {
         if let Some(t) = parsed {
             self.ui_template = Some(t);
             self.bar_dirty = true;
-            self.top_bars_dirty = true;
+            self.hosted_dirty = true;
             self.redraw_pending = true;
             self.log(&format!("template loaded: {}", self.template_path.display()));
             return true;
@@ -674,9 +792,7 @@ impl App {
             None => self.data.remove(ns),
         }
         self.bar_dirty = true;
-        if ns == "system" {
-            self.top_bars_dirty = true;
-        }
+        self.hosted_dirty = true;
         self.redraw_pending = true;
         true
     }
@@ -701,6 +817,7 @@ impl App {
         self.data
             .insert("local", serde_json::json!({ "hm": hm }));
         self.bar_dirty = true;
+        self.hosted_dirty = true;
         true
     }
 
@@ -727,7 +844,7 @@ impl App {
             Ok(theme) => {
                 self.ui_runtime = UiRuntime::new(theme);
                 self.bar_dirty = true;
-                self.top_bars_dirty = true;
+                self.hosted_dirty = true;
                 self.osd_layout = None;
                 self.redraw_pending = true;
                 self.log(&format!("theme loaded: {}", self.theme_path.display()));
@@ -1677,9 +1794,9 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         bar_hotspot: None,
         bar_visible: false,
         bar_dirty: true,
-        top_bars: TopBarsSurface::default(),
-        top_bars_layout: None,
-        top_bars_dirty: true,
+        hosted_surfaces: HashMap::new(),
+        hosted_layouts: HashMap::new(),
+        hosted_dirty: true,
         fullscreen_check_at: 0,
         output_w: 1920.0,
         output_mode_w: 1920.0,
@@ -1748,9 +1865,9 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             }
             app.bar_dirty = false;
         }
-        if app.top_bars_dirty {
-            app.sync_top_bars(&qh);
-            app.top_bars_dirty = false;
+        if app.hosted_dirty {
+            app.sync_hosted_surfaces(&qh);
+            app.hosted_dirty = false;
         }
 
         let mut timeout = if app.meta_visible {

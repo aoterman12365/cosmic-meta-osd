@@ -54,6 +54,22 @@ fn default_version() -> u32 {
     TEMPLATE_VERSION
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct SurfaceDecl {
+    pub namespace: Option<String>,
+    pub anchor_top: bool,
+    pub anchor_bottom: bool,
+    pub anchor_left: bool,
+    pub anchor_right: bool,
+    pub margin_top: f32,
+    pub margin_right: f32,
+    pub margin_bottom: f32,
+    pub margin_left: f32,
+    pub exclusive_zone: i32,
+    pub layer: String,
+    pub input: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Template {
     pub version: u32,
@@ -89,12 +105,67 @@ impl Template {
         names
     }
 
+    pub fn hosted_surface_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .surfaces
+            .iter()
+            .filter(|(_, v)| v.get("surface").is_some())
+            .map(|(k, _)| k.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
+    pub fn surface_decl(&self, surface: &str) -> Option<SurfaceDecl> {
+        let meta = self.surfaces.get(surface)?.get("surface")?.as_object()?;
+        let mut decl = SurfaceDecl {
+            layer: "overlay".into(),
+            input: "none".into(),
+            ..SurfaceDecl::default()
+        };
+        if let Some(ns) = meta.get("namespace").and_then(|v| v.as_str()) {
+            decl.namespace = Some(ns.to_string());
+        }
+        match meta.get("anchor") {
+            Some(Value::String(s)) => {
+                for part in s.split(['|', ',', ' ', '-']) {
+                    apply_anchor(&mut decl, part);
+                }
+            }
+            Some(Value::Array(arr)) => {
+                for item in arr {
+                    if let Some(part) = item.as_str() {
+                        apply_anchor(&mut decl, part);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(margin) = meta.get("margin").and_then(|v| v.as_object()) {
+            decl.margin_top = margin.get("top").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            decl.margin_right = margin.get("right").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            decl.margin_bottom = margin.get("bottom").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            decl.margin_left = margin.get("left").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        }
+        if let Some(z) = meta.get("exclusive_zone").and_then(|v| v.as_i64()) {
+            decl.exclusive_zone = z as i32;
+        }
+        if let Some(layer) = meta.get("layer").and_then(|v| v.as_str()) {
+            decl.layer = layer.to_string();
+        }
+        if let Some(input) = meta.get("input").and_then(|v| v.as_str()) {
+            decl.input = input.to_string();
+        }
+        Some(decl)
+    }
+
     pub fn surface_spec(&self, surface: &str, data: &DataStore) -> Result<Option<UiSpec>, String> {
         let Some(value) = self.surfaces.get(surface) else {
             return Ok(None);
         };
+        let root = value.get("root").unwrap_or(value);
         let mut scopes: Vec<(String, Value)> = Vec::new();
-        let nodes = instantiate_node(value, data, &mut scopes)?;
+        let nodes = instantiate_node(root, data, &mut scopes)?;
         let Some(node_value) = nodes.into_iter().next() else {
             return Ok(None);
         };
@@ -104,6 +175,16 @@ impl Template {
             version: 1,
             root: node,
         }))
+    }
+}
+
+fn apply_anchor(decl: &mut SurfaceDecl, part: &str) {
+    match part.trim().to_ascii_lowercase().as_str() {
+        "top" => decl.anchor_top = true,
+        "bottom" => decl.anchor_bottom = true,
+        "left" => decl.anchor_left = true,
+        "right" => decl.anchor_right = true,
+        _ => {}
     }
 }
 
@@ -125,10 +206,18 @@ pub fn compile_template(source: &Value) -> Result<Value, String> {
     let mut out_surfaces = Map::new();
     let mut deps = Map::new();
     for (name, value) in surfaces {
-        let expanded = expand_refs(value, components, &mut Vec::new())?;
+        let root = value.get("root").unwrap_or(value);
+        let expanded = expand_refs(root, components, &mut Vec::new())?;
         let mut set = BTreeSet::new();
         collect_deps(&expanded, &mut set);
-        out_surfaces.insert(name.clone(), expanded);
+        if let Some(surface_meta) = value.get("surface") {
+            let mut out = Map::new();
+            out.insert("root".into(), expanded);
+            out.insert("surface".into(), surface_meta.clone());
+            out_surfaces.insert(name.clone(), Value::Object(out));
+        } else {
+            out_surfaces.insert(name.clone(), expanded);
+        }
         deps.insert(
             name.clone(),
             Value::Array(set.into_iter().map(Value::String).collect()),

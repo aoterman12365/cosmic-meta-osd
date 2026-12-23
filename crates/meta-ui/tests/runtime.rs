@@ -656,3 +656,41 @@ fn template_helpers_format_flags_and_gradient() {
     assert!(spec.root.children[2].props.background_gradient.is_some());
     assert_eq!(spec.root.children[3].text.as_deref(), Some("Fcitx"));
 }
+
+#[test]
+fn hosted_surface_metadata_is_compiled_and_parsed() {
+    let source = serde_json::json!({
+        "components": {},
+        "surfaces": {
+            "extra": {
+                "surface": {
+                    "namespace": "test-extra",
+                    "layer": "top",
+                    "anchor": ["top", "left"],
+                    "margin": { "top": 4, "left": 8 },
+                    "exclusive_zone": 0,
+                    "input": "none"
+                },
+                "root": {
+                    "type": "Text",
+                    "text": { "$bind": "metrics.cpu.value" }
+                }
+            }
+        }
+    });
+    let compiled = meta_ui::compile_template(&source).unwrap();
+    assert_eq!(compiled["dependencies"]["extra"], serde_json::json!(["metrics"]));
+    let template = Template::parse(&compiled.to_string()).unwrap();
+    assert_eq!(template.hosted_surface_names(), vec!["extra"]);
+    let decl = template.surface_decl("extra").unwrap();
+    assert_eq!(decl.namespace.as_deref(), Some("test-extra"));
+    assert!(decl.anchor_top && decl.anchor_left && !decl.anchor_bottom && !decl.anchor_right);
+    assert_eq!(decl.margin_top, 4.0);
+    assert_eq!(decl.margin_left, 8.0);
+    assert_eq!(decl.layer, "top");
+    assert_eq!(decl.input, "none");
+    let mut data = DataStore::new();
+    data.insert("metrics", serde_json::json!({ "cpu": { "value": "7" } }));
+    let spec = template.surface_spec("extra", &data).unwrap().unwrap();
+    assert_eq!(spec.root.text.as_deref(), Some("7"));
+}

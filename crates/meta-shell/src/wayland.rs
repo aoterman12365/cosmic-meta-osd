@@ -28,14 +28,25 @@ pub(crate) enum PointerTarget {
     BarOther,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HostedSpec {
+    pub(crate) namespace: String,
+    pub(crate) anchor: (bool, bool, bool, bool),
+    pub(crate) margin: (i32, i32, i32, i32),
+    pub(crate) exclusive_zone: i32,
+    pub(crate) layer: u8,
+    pub(crate) input_full: bool,
+}
+
 #[derive(Default)]
-pub(crate) struct TopBarsSurface {
+pub(crate) struct HostedSurface {
     pub(crate) surface: Option<wl_surface::WlSurface>,
     pub(crate) layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
     pub(crate) configured: bool,
     pub(crate) closed: bool,
     pub(crate) req_w: u32,
     pub(crate) req_h: u32,
+    pub(crate) spec: Option<HostedSpec>,
 }
 
 #[derive(Default)]
@@ -120,12 +131,16 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
             .bar_islands
             .iter()
             .position(|i| i.layer_surface.as_ref().map(|l| l.id() == proxy.id()).unwrap_or(false));
-        let is_top_bars = state
-            .top_bars
-            .layer_surface
-            .as_ref()
-            .map(|l| l.id() == proxy.id())
-            .unwrap_or(false);
+        let hosted_name = state
+            .hosted_surfaces
+            .iter()
+            .find(|(_, hs)| {
+                hs.layer_surface
+                    .as_ref()
+                    .map(|l| l.id() == proxy.id())
+                    .unwrap_or(false)
+            })
+            .map(|(name, _)| name.clone());
         let is_bar_hot = state
             .bar_hotspot
             .as_ref()
@@ -154,9 +169,11 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                         surface.commit();
                         let _ = state.conn.flush();
                     }
-                } else if is_top_bars {
-                    state.top_bars.configured = true;
-                    state.top_bars_dirty = true;
+                } else if let Some(name) = hosted_name.as_deref() {
+                    if let Some(hs) = state.hosted_surfaces.get_mut(name) {
+                        hs.configured = true;
+                    }
+                    state.hosted_dirty = true;
                 } else if let Some(idx) = bar_idx {
                     state.bar_islands[idx].configured = true;
                     state.bar_dirty = true;
@@ -178,9 +195,11 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                     state.redraw_pending = true;
                 } else if is_hot {
                     state.hot_closed = true;
-                } else if is_top_bars {
-                    state.top_bars.closed = true;
-                    state.top_bars_dirty = true;
+                } else if let Some(name) = hosted_name.as_deref() {
+                    if let Some(hs) = state.hosted_surfaces.get_mut(name) {
+                        hs.closed = true;
+                    }
+                    state.hosted_dirty = true;
                 } else if let Some(idx) = bar_idx {
                     state.bar_islands[idx].closed = true;
                     state.bar_dirty = true;

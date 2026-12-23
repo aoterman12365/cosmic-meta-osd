@@ -949,132 +949,149 @@
       "type": "Panel"
     },
     "top-bars": {
-      "align": "center",
-      "children": [
-        {
-          "color": "#7aa2f7",
-          "columns": 1,
-          "dot_gap": 0,
-          "dot_radius": 3,
-          "mask": 1,
-          "rows": 1,
-          "type": "Dots"
-        },
-        {
-          "color": "#7aa2f7",
-          "height": 4,
-          "max": 100,
-          "min": 50,
-          "radius": 2,
-          "track_color": "rgba(122, 162, 247, 0.22)",
-          "type": "Bar",
-          "value": {
-            "$if": {
-              "$bind": "system.metrics.cpu.available"
-            },
-            "else": 0,
-            "then": {
-              "$bind": "system.metrics.cpu.value"
-            }
+      "root": {
+        "align": "center",
+        "children": [
+          {
+            "color": "#7aa2f7",
+            "columns": 1,
+            "dot_gap": 0,
+            "dot_radius": 3,
+            "mask": 1,
+            "rows": 1,
+            "type": "Dots"
           },
-          "width": 120
-        },
-        {
-          "color": "#b48eff",
-          "columns": 1,
-          "dot_gap": 0,
-          "dot_radius": 3,
-          "mask": 1,
-          "rows": 1,
-          "type": "Dots"
-        },
-        {
-          "color": "#b48eff",
-          "height": 4,
-          "max": 100,
-          "min": 50,
-          "radius": 2,
-          "track_color": "rgba(180, 142, 255, 0.22)",
-          "type": "Bar",
-          "value": {
-            "$if": {
-              "$bind": "system.metrics.memory.available"
+          {
+            "color": "#7aa2f7",
+            "height": 4,
+            "max": 100,
+            "min": 50,
+            "radius": 2,
+            "track_color": "rgba(122, 162, 247, 0.22)",
+            "type": "Bar",
+            "value": {
+              "$if": {
+                "$bind": "system.metrics.cpu.available"
+              },
+              "else": 0,
+              "then": {
+                "$bind": "system.metrics.cpu.value"
+              }
             },
-            "else": 0,
-            "then": {
-              "$bind": "system.metrics.memory.value"
-            }
+            "width": 120
           },
-          "width": 120
-        },
-        {
-          "color": "#8ce99a",
-          "columns": 1,
-          "dot_gap": 0,
-          "dot_radius": 3,
-          "mask": 1,
-          "rows": 1,
-          "type": "Dots"
-        },
-        {
-          "color": "#8ce99a",
-          "height": 4,
-          "max": 100,
-          "min": 0,
-          "radius": 2,
-          "track_color": "rgba(140, 233, 154, 0.22)",
-          "type": "Bar",
-          "value": {
-            "$if": {
-              "$bind": "system.metrics.battery.available"
+          {
+            "color": "#b48eff",
+            "columns": 1,
+            "dot_gap": 0,
+            "dot_radius": 3,
+            "mask": 1,
+            "rows": 1,
+            "type": "Dots"
+          },
+          {
+            "color": "#b48eff",
+            "height": 4,
+            "max": 100,
+            "min": 50,
+            "radius": 2,
+            "track_color": "rgba(180, 142, 255, 0.22)",
+            "type": "Bar",
+            "value": {
+              "$if": {
+                "$bind": "system.metrics.memory.available"
+              },
+              "else": 0,
+              "then": {
+                "$bind": "system.metrics.memory.value"
+              }
             },
-            "else": 0,
-            "then": {
-              "$bind": "system.metrics.battery.value"
-            }
+            "width": 120
           },
-          "width": 120
-        },
-        {
-          "color": "#ffb86c",
-          "columns": 1,
-          "dot_gap": 0,
-          "dot_radius": 3,
-          "mask": 1,
-          "rows": 1,
-          "type": "Dots"
-        },
-        {
-          "color": "#ffb86c",
-          "height": 4,
-          "max": 90,
-          "min": 50,
-          "radius": 2,
-          "track_color": "rgba(255, 184, 108, 0.22)",
-          "type": "Bar",
-          "value": {
-            "$if": {
-              "$bind": "system.metrics.temperature.available"
+          {
+            "color": "#8ce99a",
+            "columns": 1,
+            "dot_gap": 0,
+            "dot_radius": 3,
+            "mask": 1,
+            "rows": 1,
+            "type": "Dots"
+          },
+          {
+            "color": "#8ce99a",
+            "height": 4,
+            "max": 100,
+            "min": 0,
+            "radius": 2,
+            "track_color": "rgba(140, 233, 154, 0.22)",
+            "type": "Bar",
+            "value": {
+              "$if": {
+                "$bind": "system.metrics.battery.available"
+              },
+              "else": 0,
+              "then": {
+                "$bind": "system.metrics.battery.value"
+              }
             },
-            "else": 0,
-            "then": {
-              "$bind": "system.metrics.temperature.value"
-            }
+            "width": 120
           },
-          "width": 120
+          {
+            "color": "#ffb86c",
+            "columns": 1,
+            "dot_gap": 0,
+            "dot_radius": 3,
+            "mask": 1,
+            "rows": 1,
+            "type": "Dots"
+          },
+          {
+            "color": "#ffb86c",
+            "height": 4,
+            "max": 90,
+            "min": 50,
+            "radius": 2,
+            "track_color": "rgba(255, 184, 108, 0.22)",
+            "type": "Bar",
+            "value": {
+              "$if": {
+                "$bind": "system.metrics.temperature.available"
+              },
+              "else": 0,
+              "then": {
+                "$bind": "system.metrics.temperature.value"
+              }
+            },
+            "width": 120
+          },
+          {
+            "color": "#ff5f6d",
+            "columns": 1,
+            "dot_gap": 0,
+            "dot_radius": 3,
+            "mask": 1,
+            "rows": 1,
+            "type": "Dots"
+          }
+        ],
+        "spacing": 0,
+        "type": "Row"
+      },
+      "surface": {
+        "anchor": [
+          "top"
+        ],
+        "exclusive_zone": 0,
+        "input": "none",
+        "layer": "overlay",
+        "margin": {
+          "bottom": 0,
+          "left": 0,
+          "right": 0,
+          "top": 0
         },
-        {
-          "color": "#ff5f6d",
-          "columns": 1,
-          "dot_gap": 0,
-          "dot_radius": 3,
-          "mask": 1,
-          "rows": 1,
-          "type": "Dots"
-        }
-      ],
-      "spacing": 0,
-      "type": "Row"
+        "namespace": "meta-shell-top-bars"
+      }
     }
   },
   "version": 1
