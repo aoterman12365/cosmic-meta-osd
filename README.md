@@ -108,7 +108,9 @@ Static config/theme files under `~/.config/meta-shell/`:
 - **Static state styling**: focused/urgent/minimized/attention/offline/playing states are selected in the template from semantic booleans
 - **Content-derived palette only**: the media gradient takes raw cover-art colors from data, while angle/mix/opacity/base stay static
 - **Hot reload**: template/theme/config changes are watched; `data-*.json` updates arrive via inotify
-- **Deferred**: transition animations, hover highlight, live cava capture (visualizer currently renders stub levels), FDE/Secure Boot work happens outside this repo
+- **Cava visualizer**: backend `meta-shell-media` runs cava, smooths normalized levels and publishes `visualizer[]`; the template renders them with `Levels`
+- **Dependency-aware redraw**: a `data-*` update only marks surfaces whose template `dependencies` reference that namespace
+- **Deferred**: transition animations and hover highlight; FDE/Secure Boot work happens outside this repo
 
 ## 📦 Dependencies
 

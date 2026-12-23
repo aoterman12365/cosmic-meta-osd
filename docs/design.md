@@ -214,6 +214,13 @@ meta-shell-media
 - `meta-shell-tray` 只输出 tray item 列表和图标路径。
 - `meta-shell-media` 只输出媒体语义、状态、palette 和 visualizer 数值。
 
+## 媒体可视化（cava）
+
+- `meta-shell-media` 仅在媒体播放且配置开启时启动 cava，暂停/停止时关闭
+- cava 原始帧在服务内归一化并做快起慢落平滑，写入 `data-media.json.visualizer[]`
+- 前端模板用 `Levels` 节点静态定义柱数、尺寸、颜色和间距
+- 数据更新按模板 `dependencies` 只刷新引用 `media` 的 surface，避免 cava 帧触发中心岛和顶部条重绘
+
 ## 热更新与交互
 
 - `ui-template.json`、`theme.json`、`config.json`：前端定时检查并重载。
@@ -224,6 +231,5 @@ meta-shell-media
 ## 暂缓与后续
 
 - 过渡动画、hover 高亮、中心 alert 文本展开动画。
-- 实时 cava 采集（visualizer 当前是占位 levels）。
 - 现有 `config.json` 中旧 widget 视觉字段只保留兼容，不再驱动后端数据。
 - 将更多宿主交互策略（显隐条件、热区等）逐步配置化前，应先保持显隐/点击行为稳定。

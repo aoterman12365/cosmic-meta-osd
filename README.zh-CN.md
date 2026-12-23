@@ -108,7 +108,9 @@ cp examples/ui-template.json ~/.config/meta-shell/ui-template.json
 - **静态状态样式**：focused / urgent / minimized / attention / offline / playing 等状态由模板根据语义布尔值选择
 - **只有内容派生颜色动态**：媒体渐变只接收封面的原始 palette，角度/mix/opacity/base 都是静态配置
 - **热更新**：模板/主题配置受监听；`data-*.json` 通过 inotify 更新
-- **暂缓项**：过渡动画、hover 高亮、实时 cava 采集（目前 visualizer 是占位 levels）
+- **Cava 可视化**：后端 `meta-shell-media` 运行 cava、平滑归一化数值并发布 `visualizer[]`，模板用 `Levels` 渲染
+- **按依赖刷新**：`data-*` 更新只标记模板 `dependencies` 引用了该命名空间的 surface
+- **暂缓项**：过渡动画、hover 高亮
 
 ## 📦 依赖
 
