@@ -24,6 +24,7 @@ widget-media.workspace = true
 widget-system.workspace = true
 widget-tray.workspace = true
 osd-bar.workspace = true
+meta-ui.workspace = true
 wayland-client.workspace = true
 wayland-protocols-wlr.workspace = true
 wayland-protocols.workspace = true

@@ -2,10 +2,10 @@
 set -euo pipefail
 
 RUNTIME="${META_SHELL_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meta-shell}"
-ITEMS_FILE="$RUNTIME/bar-items.json"
+UI_FILE="$RUNTIME/bar-ui.json"
 
 show_flags() {
-  python3 - "$ITEMS_FILE" <<'PY'
+  python3 - "$UI_FILE" <<'PY'
 import json, sys
 p = sys.argv[1]
 try:
@@ -13,20 +13,30 @@ try:
 except Exception as e:
     print(f'cannot read {p}: {e}')
     sys.exit(1)
-flags = next((i for i in d.get('items', []) if i.get('id') == 'flags'), None)
+
+def walk(node):
+    if not isinstance(node, dict):
+        return []
+    out = []
+    kind = node.get('type')
+    if kind == 'Dots' and node.get('style') == 'bar.flags':
+        out.append(node)
+    for child in node.get('children', []):
+        out.extend(walk(child))
+    return out
+
+center = (d.get('islands') or {}).get('center') or {}
+flags = next(iter(walk(center.get('root', {}))), None)
 if flags is None:
-    print('flags item not present in bar-items.json')
+    print('flags node not present in bar-ui.json center island')
     sys.exit(1)
-text = flags.get('text', '')
-mask = (ord(text[0]) - 0x2800) if text and 0x2800 <= ord(text[0]) <= 0x28FF else -1
-print(f"flags text={text!r} mask=0x{mask:x} color={flags.get('color')} font_size={flags.get('font_size')}")
-if mask >= 0:
-    labels = []
-    # Braille rows 2/3/4 mapping: mic=dot2(0x02), notification=dot3(0x04), volume=dot7(0x40)
-    if mask & 0x02: labels.append('microphone')
-    if mask & 0x04: labels.append('notification')
-    if mask & 0x40: labels.append('volume')
-    print('active:', ', '.join(labels) if labels else 'none')
+mask = int(flags.get('mask', 0))
+print(f"flags mask=0x{mask:x} color={flags.get('color')} dot_radius={flags.get('dot_radius')}")
+labels = []
+if mask & 1: labels.append('microphone')
+if mask & 2: labels.append('notification')
+if mask & 4: labels.append('volume')
+print('active:', ', '.join(labels) if labels else 'none')
 PY
 }
 

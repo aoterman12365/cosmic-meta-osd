@@ -4,7 +4,6 @@ use osd_core::{
     monotonic_ms, read_file_limited, DrawEnv, IconStore, MeasureEnv, OsdConfig, RuntimePaths,
     RuntimeState, TextEngine, Widget, WidgetRegistry,
 };
-use std::collections::BTreeSet;
 
 pub(crate) struct PreviewState {
     cfg: OsdConfig,
@@ -73,18 +72,6 @@ pub(crate) fn run_preview(paths: &RuntimePaths, out: &str, verbose: bool) -> Res
         .ok_or_else(|| "image buffer failed".to_string())?;
     img.save(out).map_err(|e| format!("save {out}: {e}"))?;
     Ok(())
-}
-
-pub(crate) fn compute_interests(cfg: &OsdConfig) -> Vec<String> {
-    let mut set = BTreeSet::new();
-    for entry in &cfg.layout {
-        if entry.split(':').next().unwrap_or(entry) == "system" {
-            for m in ["battery", "temperature", "cpu", "memory"] {
-                set.insert(m.to_string());
-            }
-        }
-    }
-    set.into_iter().collect()
 }
 
 pub(crate) fn build_registry() -> WidgetRegistry {

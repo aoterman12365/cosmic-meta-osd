@@ -98,14 +98,16 @@ fn measure_node(
     let natural = match node.kind {
         NodeKind::Text => {
             let content = node.text.as_deref().unwrap_or("");
-            let (tw, th) = text.measure(
-                content,
-                props.font_size.unwrap_or(13.0),
-                props.font_weight.unwrap_or(400),
-                props.font_family.as_deref().unwrap_or("Sans"),
-                inner_w,
-            );
-            Size::new(tw + pad.x(), th + pad.y())
+            let size = props.font_size.unwrap_or(13.0);
+            let weight = props.font_weight.unwrap_or(400);
+            let family = props.font_family.as_deref().unwrap_or("Sans");
+            let (tw, th) = text.measure(content, size, weight, family, inner_w);
+            let mut w = tw;
+            if let Some(slots) = props.slots.filter(|n| *n > 0) {
+                let (zero_w, _) = text.measure("0", size, weight, family, None);
+                w = w.max(zero_w * slots as f32);
+            }
+            Size::new(w + pad.x(), th + pad.y())
         }
         NodeKind::Image => {
             let src = node.src.as_deref().unwrap_or("");
@@ -144,7 +146,40 @@ fn measure_node(
             let spacing = props.spacing.unwrap_or(0.0).max(0.0);
             let gaps = count.saturating_sub(1) as f32 * spacing;
             let (cw, ch) = match node.layout_mode() {
-                LayoutMode::Row => (sum_w + gaps, max_h),
+                LayoutMode::Row => {
+                    if props.center_symmetric.unwrap_or(false) {
+                        let anchor = node.children.iter().find(|c| {
+                            let p = c.resolved_props(theme);
+                            p.visible.unwrap_or(true) && p.anchor_center.unwrap_or(false)
+                        });
+                        if let Some(anchor) = anchor {
+                            let mut left_extent = 0.0f32;
+                            let mut right_extent = 0.0f32;
+                            let mut before = true;
+                            for child in &node.children {
+                                if !is_visible(child, theme) {
+                                    continue;
+                                }
+                                let s = measure_node(child, theme, assets, text);
+                                if std::ptr::eq(child, anchor) {
+                                    left_extent += s.w * 0.5;
+                                    right_extent += s.w * 0.5;
+                                    before = false;
+                                } else if before {
+                                    left_extent += s.w + spacing;
+                                } else {
+                                    right_extent += s.w + spacing;
+                                }
+                            }
+                            let half = left_extent.max(right_extent);
+                            (half * 2.0, max_h)
+                        } else {
+                            (sum_w + gaps, max_h)
+                        }
+                    } else {
+                        (sum_w + gaps, max_h)
+                    }
+                }
                 LayoutMode::Column => (max_w, sum_h + gaps),
                 LayoutMode::Stack => (max_w, max_h),
             };
@@ -201,6 +236,7 @@ fn layout_node(
                     spacing,
                     props.align.unwrap_or_default(),
                     props.justify.unwrap_or_default(),
+                    props.center_symmetric.unwrap_or(false),
                     theme,
                     assets,
                     text,
@@ -263,6 +299,7 @@ fn layout_row(
     spacing: f32,
     align: Align,
     justify: Justify,
+    center_symmetric: bool,
     theme: &Theme,
     assets: &mut AssetStore,
     text: &mut TextEngine,
@@ -271,6 +308,43 @@ fn layout_row(
         return;
     }
     let mut sizes: Vec<Size> = entries.iter().map(|(_, s, _)| *s).collect();
+    if center_symmetric {
+        if let Some(ai) = entries
+            .iter()
+            .position(|(_, _, p)| p.anchor_center.unwrap_or(false))
+        {
+            let n = entries.len();
+            let mut positions: Vec<(f32, f32)> = vec![(0.0, 0.0); n];
+            let anchor_w = sizes[ai].w;
+            let ax = content.x + (content.w - anchor_w) * 0.5;
+            positions[ai].0 = ax;
+            let mut right = ax - spacing;
+            for i in (0..ai).rev() {
+                let x = right - sizes[i].w;
+                positions[i].0 = x;
+                right = x - spacing;
+            }
+            let mut left = ax + anchor_w + spacing;
+            for i in (ai + 1)..n {
+                positions[i].0 = left;
+                left += sizes[i].w + spacing;
+            }
+            for i in 0..n {
+                let sz = sizes[i];
+                let cy = match align {
+                    Align::Start => content.y,
+                    Align::Center => content.y + (content.h - sz.h).max(0.0) * 0.5,
+                    Align::End => content.y + (content.h - sz.h).max(0.0),
+                };
+                positions[i].1 = cy;
+            }
+            for (i, (child, _, _)) in entries.iter().enumerate() {
+                let (x, y) = positions[i];
+                out.push(layout_node(child, x, y, sizes[i], theme, assets, text));
+            }
+            return;
+        }
+    }
     let gaps = spacing * entries.len().saturating_sub(1) as f32;
     let total_w = sizes.iter().map(|s| s.w).sum::<f32>() + gaps;
     let mut free = (content.w - total_w).max(0.0);

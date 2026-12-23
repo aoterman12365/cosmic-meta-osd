@@ -4,33 +4,24 @@ use std::fmt;
 
 pub const UI_SPEC_VERSION: u32 = 1;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct UiSpec {
+    #[serde(default = "default_spec_version")]
     pub version: u32,
     pub root: Node,
 }
 
 impl UiSpec {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let spec: UiSpecSerde = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let spec: UiSpec = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if spec.version != UI_SPEC_VERSION {
             return Err(format!(
                 "unsupported ui spec version {} (expected {})",
                 spec.version, UI_SPEC_VERSION
             ));
         }
-        Ok(Self {
-            version: spec.version,
-            root: spec.root,
-        })
+        Ok(spec)
     }
-}
-
-#[derive(Deserialize)]
-struct UiSpecSerde {
-    #[serde(default = "default_spec_version")]
-    version: u32,
-    root: Node,
 }
 
 fn default_spec_version() -> u32 {
@@ -252,6 +243,14 @@ pub struct StyleProps {
     pub dot_gap: Option<f32>,
     pub rows: Option<u32>,
     pub columns: Option<u32>,
+
+    /// Minimum text width reserved as N digit slots (measured using "0").
+    pub slots: Option<u32>,
+    /// Row with this layout centers the child marked `anchor_center` and makes
+    /// the row width symmetric around that child.
+    pub center_symmetric: Option<bool>,
+    /// Child marker used with `center_symmetric`.
+    pub anchor_center: Option<bool>,
 }
 
 impl StyleProps {
@@ -293,6 +292,9 @@ impl StyleProps {
             dot_gap,
             rows,
             columns,
+            slots,
+            center_symmetric,
+            anchor_center,
         );
     }
 }

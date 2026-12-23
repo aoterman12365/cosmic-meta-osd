@@ -1,3 +1,4 @@
+use meta_ui::{LayoutTree, Size as UiSize, Theme, UiRuntime, UiSpec};
 use osd_core::config::{load_config, BarAnchorX, OsdAnchor};
 use osd_core::render::{Canvas, RENDER_SCALE};
 use osd_core::{
@@ -5,13 +6,14 @@ use osd_core::{
     OsdConfig, RuntimePaths, RuntimeState, TextEngine, Widget, WidgetAction, WidgetRegistry,
     STATE_STALE_MS,
 };
+use serde::Deserialize;
 use std::ffi::CString;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tiny_skia::{IntSize, Pixmap};
 use wayland_client::globals::registry_queue_init;
@@ -109,9 +111,9 @@ fn main() {
 }
 
 fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, _amplitude: f32) -> Result<String, String> {
-    let path = paths.runtime_dir.join("control.sock");
+    let path = paths.runtime_dir.join("bar.sock");
     let mut stream = UnixStream::connect(&path)
-        .map_err(|e| format!("connect {}: {e} (is meta-shell-daemon running?)", path.display()))?;
+        .map_err(|e| format!("connect {}: {e} (is meta-shell-bar running?)", path.display()))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let line = format!(
@@ -183,6 +185,24 @@ fn config_stat(path: &Path) -> Option<ConfigStat> {
 }
 
 
+#[derive(Default, Deserialize)]
+struct BarIslands {
+    #[serde(default)]
+    left: Option<UiSpec>,
+    #[serde(default)]
+    center: Option<UiSpec>,
+    #[serde(default)]
+    right: Option<UiSpec>,
+}
+
+#[derive(Deserialize)]
+struct BarUiFile {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    islands: BarIslands,
+}
+
 struct App {
     paths: RuntimePaths,
     verbose: bool,
@@ -236,22 +256,22 @@ struct App {
     hot_configured: bool,
     hot_closed: bool,
     hot_signature: String,
-    // floating bar
-    bar_model: Option<osd_bar::BarModel>,
+    // floating bar (declarative meta-ui)
+    bar_runtime: UiRuntime,
+    bar_specs: [Option<UiSpec>; osd_bar::SIDES],
+    bar_layouts: [Option<LayoutTree>; osd_bar::SIDES],
+    bar_ui_text: Option<String>,
+    theme_path: PathBuf,
+    theme_stat: Option<ConfigStat>,
     bar_islands: [BarIslandSurface; osd_bar::SIDES],
     bar_hotspot: Option<BarHotspot>,
     bar_visible: bool,
     bar_dirty: bool,
-    bar_ripple_active: bool,
-    bar_next_frame_at: i64,
-    bar_next_tick_at: i64,
     fullscreen_check_at: i64,
     output_w: f32,
     output_mode_w: f32,
     output_scale: f32,
     pointer_on_bar_hot: bool,
-    last_interests: Option<Vec<String>>,
-    external_bar_items: Vec<osd_core::BarItem>,
     last_layout: Option<Layout>,
     suppress_meta: bool,
     // inotify
@@ -631,33 +651,56 @@ impl App {
         changed
     }
 
-    fn reload_bar_items_file(&mut self) -> bool {
-        let path = self.paths.runtime_dir.join("bar-items.json");
-        let items: Vec<osd_core::BarItem> = match read_file_limited(&path, 4 * 1024 * 1024) {
-            Some(text) => {
-                let root: serde_json::Value = match serde_json::from_str(&text) {
-                    Ok(v) => v,
-                    Err(_) => return false,
-                };
-                let arr = if let Some(a) = root.as_array() {
-                    a.clone()
-                } else if let Some(a) = root.get("items").and_then(|v| v.as_array()) {
-                    a.clone()
-                } else {
-                    Vec::new()
-                };
-                arr.into_iter()
-                    .filter_map(|v| serde_json::from_value::<osd_core::BarItem>(v).ok())
-                    .collect()
-            }
-            None => Vec::new(),
-        };
-        let changed = !bars_items_equal(&self.external_bar_items, &items);
-        if changed {
-            self.external_bar_items = items;
-            self.bar_dirty = true;
+    fn reload_bar_ui_file(&mut self) -> bool {
+        let path = self.paths.runtime_dir.join("bar-ui.json");
+        let text = read_file_limited(&path, 4 * 1024 * 1024);
+        if text == self.bar_ui_text {
+            return false;
         }
-        changed
+        self.bar_ui_text = text.clone();
+        let specs = match text {
+            Some(text) => match serde_json::from_str::<BarUiFile>(&text) {
+                Ok(file) if file.version == 1 => [
+                    file.islands.left,
+                    file.islands.center,
+                    file.islands.right,
+                ],
+                Ok(_) => {
+                    self.log("bar-ui.json: unsupported version");
+                    [None, None, None]
+                }
+                Err(e) => {
+                    self.log(&format!("bar-ui.json: parse failed: {e}"));
+                    [None, None, None]
+                }
+            },
+            None => [None, None, None],
+        };
+        self.bar_specs = specs;
+        self.bar_dirty = true;
+        true
+    }
+
+    fn reload_theme_if_changed(&mut self, force: bool) -> bool {
+        let st = config_stat(&self.theme_path);
+        if !force && st == self.theme_stat {
+            return false;
+        }
+        self.theme_stat = st;
+        match Theme::load(&self.theme_path) {
+            Ok(theme) => {
+                self.bar_runtime = UiRuntime::new(theme);
+                self.bar_dirty = true;
+                self.log(&format!("theme loaded: {}", self.theme_path.display()));
+                true
+            }
+            Err(e) => {
+                if st.is_some() {
+                    self.log(&format!("theme load failed: {e}"));
+                }
+                false
+            }
+        }
     }
 
     fn check_config(&mut self, force: bool) -> bool {
@@ -678,12 +721,8 @@ impl App {
         } else {
             self.registry.reconfigure(&mut self.widgets, &self.cfg);
         }
-        self.bar_model = Some(osd_bar::BarModel::build(&self.registry, &self.cfg));
         self.destroy_bar_surfaces();
         self.bar_dirty = true;
-        self.bar_ripple_active = false;
-        self.bar_next_tick_at = 0;
-        self.sync_interests();
         self.log(&format!(
             "config reloaded: layout={:?} scale={:.2} bar={}",
             self.cfg.layout, self.cfg.ui_scale, self.cfg.bar.enabled
@@ -693,14 +732,18 @@ impl App {
         true
     }
 
-    fn send_control(&self, payload: serde_json::Value) {
-        let path = self.paths.runtime_dir.join("control.sock");
+    fn send_control_to(&self, socket: &str, payload: &serde_json::Value) {
+        let path = self.paths.runtime_dir.join(socket);
         if let Ok(mut stream) = UnixStream::connect(path) {
             let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
             let mut line = payload.to_string();
             line.push('\n');
             let _ = stream.write_all(line.as_bytes());
         }
+    }
+
+    fn send_control(&self, payload: serde_json::Value) {
+        self.send_control_to("workspaces.sock", &payload);
     }
 
     fn update_pointer_hover(&mut self) {
@@ -1002,17 +1045,8 @@ impl App {
             qh,
             (),
         );
-        let mut anchor = zwlr_layer_surface_v1::Anchor::Top;
-        match side {
-            osd_bar::SIDE_LEFT => anchor |= zwlr_layer_surface_v1::Anchor::Left,
-            osd_bar::SIDE_RIGHT => anchor |= zwlr_layer_surface_v1::Anchor::Right,
-            _ => {
-                anchor |= zwlr_layer_surface_v1::Anchor::Left;
-            }
-        }
-        ls.set_anchor(anchor);
-        let ml = if side == osd_bar::SIDE_CENTER { margin_left } else { 0 };
-        ls.set_margin(0, 0, 0, ml);
+        ls.set_anchor(zwlr_layer_surface_v1::Anchor::Top | zwlr_layer_surface_v1::Anchor::Left);
+        ls.set_margin(0, 0, 0, margin_left);
         ls.set_exclusive_zone(0);
         ls.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::None);
         ls.set_size(w, h);
@@ -1026,7 +1060,7 @@ impl App {
         self.bar_islands[side].closed = false;
         self.bar_islands[side].req_w = w;
         self.bar_islands[side].req_h = h;
-        self.bar_islands[side].margin_left = ml;
+        self.bar_islands[side].margin_left = margin_left;
         let _ = self.conn.flush();
     }
 
@@ -1096,7 +1130,7 @@ impl App {
     }
 
 
-    fn sync_bar_surfaces(&mut self, qh: &QueueHandle<Self>, now_ms: i64) {
+    fn sync_bar_surfaces(&mut self, qh: &QueueHandle<Self>, _now_ms: i64) {
         let should_show = self.cfg.bar.enabled
             && !(self.cfg.bar.hide_on_fullscreen && self.state.fullscreen);
         if !should_show {
@@ -1108,83 +1142,64 @@ impl App {
             }
             return;
         }
-        let Some(mut model) = self.bar_model.take() else {
-            return;
-        };
-        let items = self.external_bar_items.clone();
-        model.update_items(
-            &items,
-            &self.cfg,
-            &self.state,
-            &mut self.text,
-            now_ms,
-            self.output_w,
-        );
-        let body_h = model.body_height();
-        let center_span = model.center_span_w();
-        let center_extra = model.center_extra_h();
-        let layouts: Vec<Option<osd_bar::SideLayout>> =
-            (0..osd_bar::SIDES).map(|i| model.layout(i).cloned()).collect();
-        self.bar_model = Some(model);
-        if body_h <= 0.0 {
+
+        let specs = self.bar_specs.clone();
+        for side in 0..osd_bar::SIDES {
+            self.bar_layouts[side] = specs[side]
+                .as_ref()
+                .map(|spec| self.bar_runtime.layout(spec, UiSize::default()));
+        }
+        let has_any = self.bar_layouts.iter().any(|l| {
+            l.as_ref()
+                .map(|t| t.root.rect.w > 0.0 && t.root.rect.h > 0.0)
+                .unwrap_or(false)
+        });
+        if !has_any {
             self.destroy_bar_surfaces();
             return;
         }
+
         self.bar_visible = true;
-        let spad = self.cfg.px(self.cfg.bar.shadow_pad);
         let ay = self.cfg.bar.anchor_y;
-        let body_y = ay - body_h / 2.0;
-        let center_body_y = ay - (body_h + center_extra) / 2.0;
         let ax = self.bar_anchor_screen_x();
-        let left_offset = self.cfg.bar.left_offset;
-        let right_offset = self.cfg.bar.right_offset;
         for side in 0..osd_bar::SIDES {
-            match &layouts[side] {
-                Some(layout) => {
-                    let body_w = layout.body_w;
-                    let (sw, sh, ml) = match side {
-                        osd_bar::SIDE_LEFT => (
-                            left_offset + body_w + spad,
-                            body_y + layout.body_h + spad,
-                            0i32,
-                        ),
-                        osd_bar::SIDE_RIGHT => (
-                            spad + body_w + right_offset,
-                            body_y + layout.body_h + spad,
-                            0i32,
-                        ),
-                        _ => {
-                            let span = center_span.max(body_w);
-                            let gx = ax - span / 2.0;
-                            let ml = (gx - spad).round().max(0.0) as i32;
-                            (
-                                span + 2.0 * spad,
-                                center_body_y + body_h + center_extra + spad,
-                                ml,
-                            )
-                        }
-                    };
-                    let sw = sw.ceil().max(8.0) as u32;
-                    let sh = sh.ceil().max(8.0) as u32;
-                    let cur = &self.bar_islands[side];
-                    let need = cur.surface.is_none()
-                        || cur.closed
-                        || cur.req_w != sw
-                        || cur.req_h != sh
-                        || cur.margin_left != ml;
-                    if need {
-                        self.create_bar_island_surface(qh, side, sw, sh, ml);
-                    }
+            if self.bar_layouts[side].is_none() {
+                if self.bar_islands[side].surface.is_some()
+                    || self.bar_islands[side].layer_surface.is_some()
+                {
+                    self.destroy_bar_island(side);
                 }
-                None => {
-                    if self.bar_islands[side].surface.is_some()
-                        || self.bar_islands[side].layer_surface.is_some()
-                    {
-                        self.destroy_bar_island(side);
-                    }
-                }
+                continue;
+            }
+            let (vb, root_w, root_h) = {
+                let tree = self.bar_layouts[side].as_ref().unwrap();
+                (tree.visual_bounds, tree.root.rect.w, tree.root.rect.h)
+            };
+            if vb.w <= 0.0 || vb.h <= 0.0 || root_w <= 0.0 || root_h <= 0.0 {
+                self.destroy_bar_island(side);
+                continue;
+            }
+            let desired_left = match side {
+                osd_bar::SIDE_LEFT => self.cfg.bar.left_offset,
+                osd_bar::SIDE_RIGHT => self.output_w - self.cfg.bar.right_offset - root_w,
+                _ => ax - root_w * 0.5,
+            };
+            let ml = (desired_left + vb.x).round().max(0.0) as i32;
+            let origin_y = ay - root_h * 0.5;
+            let bottom = origin_y + vb.y + vb.h;
+            let sw = vb.w.ceil().max(8.0) as u32;
+            let sh = bottom.ceil().max(8.0) as u32;
+            let cur = &self.bar_islands[side];
+            let need = cur.surface.is_none()
+                || cur.closed
+                || cur.req_w != sw
+                || cur.req_h != sh
+                || cur.margin_left != ml;
+            if need {
+                self.create_bar_island_surface(qh, side, sw, sh, ml);
             }
         }
+
         let click_r = self.cfg.px(self.cfg.bar.click_radius).max(4.0);
         let d = (click_r * 2.0).ceil().max(8.0) as u32;
         let ml = (ax - click_r).round().max(0.0) as i32;
@@ -1203,8 +1218,7 @@ impl App {
         }
     }
 
-
-    fn render_bar_island(&mut self, qh: &QueueHandle<Self>, side: usize, now_ms: i64) {
+    fn render_bar_island(&mut self, qh: &QueueHandle<Self>, side: usize) {
         if !self.bar_visible {
             return;
         }
@@ -1214,73 +1228,19 @@ impl App {
         {
             return;
         }
-        let spad = self.cfg.px(self.cfg.bar.shadow_pad);
-        let ay = self.cfg.bar.anchor_y;
-        let left_offset = self.cfg.bar.left_offset;
-        let right_offset = self.cfg.bar.right_offset;
-        let (surf_w, surf_h, body_x, body_y) = {
-            let Some(model) = self.bar_model.as_ref() else {
-                return;
-            };
-            let Some(layout) = model.layout(side) else {
-                return;
-            };
-            let body_w = layout.body_w;
-            let body_y = ay - layout.body_h / 2.0;
-            let center_span = model.center_span_w();
-            let center_extra = model.center_extra_h();
-            let (sw, sh, bx, by) = match side {
-                osd_bar::SIDE_LEFT => (
-                    left_offset + body_w + spad,
-                    body_y + layout.body_h + spad,
-                    left_offset,
-                    body_y,
-                ),
-                osd_bar::SIDE_RIGHT => (
-                    spad + body_w + right_offset,
-                    body_y + layout.body_h + spad,
-                    spad,
-                    body_y,
-                ),
-                _ => {
-                    let span = center_span.max(body_w);
-                    let body_y = ay - (layout.body_h + center_extra) / 2.0;
-                    let gx = self.bar_anchor_screen_x() - span / 2.0;
-                    let ml = self.bar_islands[side].margin_left as f32;
-                    (
-                        span + 2.0 * spad,
-                        body_y + layout.body_h + center_extra + spad,
-                        gx - ml,
-                        body_y,
-                    )
-                }
-            };
-            (
-                sw.ceil().max(8.0) as u32,
-                sh.ceil().max(8.0) as u32,
-                bx,
-                by,
-            )
+        let Some(tree) = self.bar_layouts[side].clone() else {
+            return;
         };
+        let surf_w = self.bar_islands[side].req_w;
+        let surf_h = self.bar_islands[side].req_h;
+        let vb = tree.visual_bounds;
+        let root_h = tree.root.rect.h;
+        let origin = (-vb.x, self.cfg.bar.anchor_y - root_h * 0.5);
         let Some(mut canvas) = Canvas::new(surf_w as f32, surf_h as f32) else {
             return;
         };
-        {
-            let Some(model) = self.bar_model.as_mut() else {
-                return;
-            };
-            model.render_island(
-                side,
-                &mut canvas,
-                &self.cfg,
-                &self.state,
-                &mut self.icons,
-                &mut self.text,
-                now_ms,
-                body_x,
-                body_y,
-            );
-        }
+        self.bar_runtime
+            .render_layout(&tree, &mut canvas, origin, 1.0);
         let pw = canvas.pixmap.width();
         let ph = canvas.pixmap.height();
         let mut argb = Vec::new();
@@ -1298,32 +1258,15 @@ impl App {
         }
     }
 
-    fn render_bar(&mut self, qh: &QueueHandle<Self>, now_ms: i64, force: bool) {
+    fn render_bar(&mut self, qh: &QueueHandle<Self>, _now_ms: i64, force: bool) {
         if !self.bar_visible || !force {
             return;
         }
         for side in 0..osd_bar::SIDES {
-            let has = self
-                .bar_model
-                .as_ref()
-                .and_then(|m| m.layout(side))
-                .is_some();
-            if has {
-                self.render_bar_island(qh, side, now_ms);
+            if self.bar_layouts[side].is_some() {
+                self.render_bar_island(qh, side);
             }
         }
-    }
-
-    fn sync_interests(&mut self) {
-        let metrics = compute_interests(&self.cfg);
-        if self.last_interests.as_deref() == Some(metrics.as_slice()) {
-            return;
-        }
-        self.last_interests = Some(metrics.clone());
-        self.send_control(serde_json::json!({
-            "action": "set_interests",
-            "metrics": metrics,
-        }));
     }
 
     fn destroy_hot_surface(&mut self) {
@@ -1535,7 +1478,7 @@ impl App {
                 self.reload_icons_file();
                 self.reload_system_file();
                 self.reload_tray_file();
-                self.reload_bar_items_file();
+                self.reload_bar_ui_file();
             }
         }
     }
@@ -1570,7 +1513,7 @@ impl App {
                     changed |= self.reload_icons_file();
                     changed |= self.reload_system_file();
                     changed |= self.reload_tray_file();
-                    changed |= self.reload_bar_items_file();
+                    changed |= self.reload_bar_ui_file();
                     continue;
                 }
                 if ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
@@ -1595,8 +1538,8 @@ impl App {
                     changed |= self.reload_system_file();
                 } else if name == "tray.json" {
                     changed |= self.reload_tray_file();
-                } else if name == "bar-items.json" {
-                    changed |= self.reload_bar_items_file();
+                } else if name == "bar-ui.json" {
+                    changed |= self.reload_bar_ui_file();
                 }
             }
         }
@@ -1605,28 +1548,6 @@ impl App {
 
 }
 
-
-fn bars_items_equal(a: &[osd_core::BarItem], b: &[osd_core::BarItem]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b.iter()).all(|(x, y)| {
-        x.id == y.id
-            && x.text == y.text
-            && x.font == y.font
-            && x.font_size == y.font_size
-            && x.weight == y.weight
-            && x.color == y.color
-            && x.island == y.island
-            && x.order == y.order
-            && x.slots == y.slots
-            && x.align == y.align
-            && x.valign == y.valign
-            && x.anchor_center == y.anchor_center
-            && x.beat == y.beat
-            && x.visible == y.visible
-    })
-}
 
 fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("connect wayland: {e}"))?;
@@ -1656,6 +1577,19 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     let registry = build_registry();
     let widgets = registry.build(&cfg);
     let inotify_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+    let theme_path = paths
+        .config_path
+        .parent()
+        .map(|p| p.join("theme.json"))
+        .unwrap_or_else(|| PathBuf::from("theme.json"));
+    let theme = Theme::load(&theme_path).unwrap_or_else(|_| {
+        let base = theme_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
+        Theme::parse("{}", base).unwrap_or_default()
+    });
+    let bar_runtime = UiRuntime::new(theme);
     let mut app = App {
         paths: paths.clone(),
         verbose,
@@ -1707,7 +1641,12 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         hot_configured: false,
         hot_closed: false,
         hot_signature: String::new(),
-        bar_model: None,
+        bar_runtime,
+        bar_specs: [None, None, None],
+        bar_layouts: [None, None, None],
+        bar_ui_text: None,
+        theme_path,
+        theme_stat: None,
         bar_islands: [
             BarIslandSurface::default(),
             BarIslandSurface::default(),
@@ -1716,21 +1655,17 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         bar_hotspot: None,
         bar_visible: false,
         bar_dirty: true,
-        bar_ripple_active: false,
-        bar_next_frame_at: 0,
-        bar_next_tick_at: 0,
         fullscreen_check_at: 0,
         output_w: 1920.0,
         output_mode_w: 1920.0,
         output_scale: 1.0,
         pointer_on_bar_hot: false,
-        last_interests: None,
-        external_bar_items: Vec::new(),
         last_layout: None,
         suppress_meta: false,
         inotify_fd,
         watch_wd: -1,
     };
+    app.reload_theme_if_changed(true);
     app.check_config(true);
     app.setup_watch();
     app.sync_hot_edge(&qh);
@@ -1747,6 +1682,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             app.setup_watch();
         }
         if now >= app.config_check_at {
+            app.reload_theme_if_changed(false);
             if app.check_config(false) {
                 if app.visible {
                     app.destroy_surface();
@@ -1763,22 +1699,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
                 || app.bar_hotspot.as_ref().map(|h| h.closed).unwrap_or(false)
             {
                 app.bar_dirty = true;
-            }
-            if now >= app.bar_next_tick_at {
-                let mut changed = false;
-                if let Some(model) = app.bar_model.as_mut() {
-                    changed = model.tick_widgets(now);
-                }
-                if changed {
-                    app.bar_dirty = true;
-                }
-                let interval = app
-                    .bar_model
-                    .as_ref()
-                    .and_then(|m| m.animation_interval_ms())
-                    .unwrap_or(1000)
-                    .max(100) as i64;
-                app.bar_next_tick_at = now + interval;
             }
             if app.cfg.bar.hide_on_fullscreen && now >= app.fullscreen_check_at {
                 app.send_control(serde_json::json!({ "action": "refresh" }));
@@ -1817,36 +1737,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
                 app.render_bar(&qh, now, true);
             }
             app.bar_dirty = false;
-            let active = if app.bar_visible {
-                app.bar_model
-                    .as_mut()
-                    .map(|m| m.center_alert_active(now, &app.cfg))
-                    .unwrap_or(false)
-            } else {
-                false
-            };
-            app.bar_ripple_active = active;
-            if active {
-                app.bar_next_frame_at = now + 16;
-            }
-        } else if app.bar_visible && app.cfg.bar.enabled {
-            let active = app
-                .bar_model
-                .as_mut()
-                .map(|m| m.center_alert_active(now, &app.cfg))
-                .unwrap_or(false);
-            if active {
-                if now >= app.bar_next_frame_at {
-                    app.render_bar_island(&qh, osd_bar::SIDE_CENTER, now);
-                    app.bar_next_frame_at = now + 16;
-                }
-                app.bar_ripple_active = true;
-            } else if app.bar_ripple_active {
-                app.render_bar_island(&qh, osd_bar::SIDE_CENTER, now);
-                app.bar_ripple_active = false;
-            }
-        } else if !app.cfg.bar.enabled && !app.bar_dirty {
-            app.bar_ripple_active = false;
         }
 
         let mut timeout = if app.meta_visible {
@@ -1873,14 +1763,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         }
         let cfg_in = app.config_check_at - now;
         timeout = timeout.min(cfg_in.clamp(0, 1000));
-        if app.cfg.bar.enabled && app.bar_visible {
-            let tick_in = app.bar_next_tick_at - now;
-            timeout = timeout.min(tick_in.clamp(20, 1000));
-            if app.bar_ripple_active {
-                let frame_in = app.bar_next_frame_at - now;
-                timeout = timeout.min(frame_in.clamp(8, 100));
-            }
-        }
         if app.cfg.bar.enabled && app.cfg.bar.hide_on_fullscreen {
             let fs_in = app.fullscreen_check_at - now;
             timeout = timeout.min(fs_in.clamp(20, 1000));

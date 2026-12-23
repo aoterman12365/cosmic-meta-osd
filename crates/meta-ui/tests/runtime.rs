@@ -381,3 +381,74 @@ fn skin_state_can_override_image() {
     assert!(px[2] > 200 && px[0] < 50, "state image={px:?}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn slots_reserve_minimum_text_width() {
+    let theme = Theme::parse(
+        r##"{
+            "styles": {
+                "slot": {
+                    "font_family": "Sans",
+                    "font_size": 12,
+                    "font_weight": 600,
+                    "slots": 4,
+                    "text_align": "center"
+                }
+            }
+        }"##,
+        PathBuf::new(),
+    )
+    .unwrap();
+    let spec = UiSpec::parse(
+        r##"{
+            "version": 1,
+            "root": {
+                "type": "Row",
+                "children": [
+                    { "type": "Text", "text": "1", "style": "slot" },
+                    { "type": "Text", "text": "WW", "style": "slot" }
+                ]
+            }
+        }"##,
+    )
+    .unwrap();
+    let mut rt = UiRuntime::new(theme);
+    let tree = rt.layout(&spec, Size::default());
+    let a = &tree.root.children[0];
+    let b = &tree.root.children[1];
+    assert!((a.rect.w - b.rect.w).abs() < 0.01, "a={} b={}", a.rect.w, b.rect.w);
+    assert!(a.rect.w > 20.0, "slot width={}", a.rect.w);
+}
+
+#[test]
+fn centered_anchor_makes_row_symmetric() {
+    let theme = Theme::parse("{}", PathBuf::new()).unwrap();
+    let spec = UiSpec::parse(
+        r##"{
+            "version": 1,
+            "root": {
+                "type": "Row",
+                "center_symmetric": true,
+                "spacing": 10,
+                "children": [
+                    { "type": "Rectangle", "width": 10, "height": 10 },
+                    { "type": "Rectangle", "width": 40, "height": 20, "anchor_center": true },
+                    { "type": "Rectangle", "width": 20, "height": 10 }
+                ]
+            }
+        }"##,
+    )
+    .unwrap();
+    let mut rt = UiRuntime::new(theme);
+    let tree = rt.layout(&spec, Size::default());
+    // Left extent = 40/2 + 10 + 10 = 40; right extent = 40/2 + 20 + 10 = 50.
+    // Symmetric width = 100; anchor is centered at x=50 (body 30..70).
+    assert!((tree.width - 100.0).abs() < 0.01, "width={}", tree.width);
+    let left = &tree.root.children[0].rect;
+    let mid = &tree.root.children[1].rect;
+    let right = &tree.root.children[2].rect;
+    assert!((mid.x - 30.0).abs() < 0.01, "mid.x={}", mid.x);
+    assert!((left.x - 10.0).abs() < 0.01, "left.x={}", left.x);
+    assert!((right.x - 80.0).abs() < 0.01, "right.x={}", right.x);
+    assert!((left.x + left.w - (mid.x - 10.0)).abs() < 0.01);
+}

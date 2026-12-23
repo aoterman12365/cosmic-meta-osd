@@ -1,0 +1,39 @@
+{
+  "colors": {
+    "text": "rgba(255, 255, 255, 0.62)",
+    "flags": "rgba(255, 95, 109, 0.95)"
+  },
+  "styles": {
+    "bar.row": {
+      "spacing": 10,
+      "align": "center"
+    },
+    "bar.item": {
+      "font_family": "Sans",
+      "font_size": 12,
+      "font_weight": 600,
+      "color": "text"
+    },
+    "bar.flags": {
+      "color": "flags",
+      "dot_radius": 2.8,
+      "dot_gap": 2.4
+    }
+  },
+  "skins": {
+    "island.center": {
+      "image": "island-center.png",
+      "scale": 2,
+      "slice": { "left": 20, "right": 20, "top": 20, "bottom": 20 },
+      "content_insets": { "left": 8, "right": 8, "top": 2, "bottom": 2 },
+      "outsets": { "left": 6, "right": 6, "top": 6, "bottom": 6 }
+    },
+    "island.side": {
+      "image": "island-center.png",
+      "scale": 2,
+      "slice": { "left": 20, "right": 20, "top": 20, "bottom": 20 },
+      "content_insets": { "left": 8, "right": 8, "top": 2, "bottom": 2 },
+      "outsets": { "left": 6, "right": 6, "top": 6, "bottom": 6 }
+    }
+  }
+}
