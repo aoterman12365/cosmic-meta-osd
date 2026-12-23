@@ -28,7 +28,7 @@ const BAR_SIDE_LEFT: usize = 0;
 const BAR_SIDE_RIGHT: usize = 2;
 
 mod wayland;
-use wayland::{BarHotspot, BarIslandSurface, PointerTarget, ShmBuffer};
+use wayland::{BarHotspot, BarIslandSurface, PointerTarget, ShmBuffer, TopBarsSurface};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -253,6 +253,9 @@ struct App {
     bar_hotspot: Option<BarHotspot>,
     bar_visible: bool,
     bar_dirty: bool,
+    top_bars: TopBarsSurface,
+    top_bars_layout: Option<LayoutTree>,
+    top_bars_dirty: bool,
     fullscreen_check_at: i64,
     output_w: f32,
     output_mode_w: f32,
@@ -487,6 +490,119 @@ impl App {
         }
     }
 
+    fn destroy_top_bars_surface(&mut self) {
+        if let Some(ls) = self.top_bars.layer_surface.take() {
+            ls.destroy();
+        }
+        if let Some(surface) = self.top_bars.surface.take() {
+            surface.destroy();
+        }
+        self.top_bars.configured = false;
+        self.top_bars.closed = false;
+        self.top_bars.req_w = 0;
+        self.top_bars.req_h = 0;
+    }
+
+    fn create_top_bars_surface(&mut self, qh: &QueueHandle<Self>, w: u32, h: u32) {
+        self.destroy_top_bars_surface();
+        let surface = self.compositor.create_surface(qh, ());
+        surface.set_buffer_scale(RENDER_SCALE as i32);
+        let ls = self.layer_shell.get_layer_surface(
+            &surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Overlay,
+            "meta-shell-top-bars".into(),
+            qh,
+            (),
+        );
+        ls.set_anchor(zwlr_layer_surface_v1::Anchor::Top);
+        ls.set_margin(0, 0, 0, 0);
+        ls.set_exclusive_zone(0);
+        ls.set_keyboard_interactivity(
+            zwlr_layer_surface_v1::KeyboardInteractivity::None,
+        );
+        ls.set_size(w, h);
+        let region = self.compositor.create_region(qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
+        surface.commit();
+        self.top_bars.surface = Some(surface);
+        self.top_bars.layer_surface = Some(ls);
+        self.top_bars.req_w = w;
+        self.top_bars.req_h = h;
+        self.top_bars.configured = false;
+        self.top_bars.closed = false;
+        let _ = self.conn.flush();
+    }
+
+    fn render_top_bars(&mut self, qh: &QueueHandle<Self>) {
+        let Some(tree) = self.top_bars_layout.clone() else {
+            return;
+        };
+        if self.top_bars.surface.is_none()
+            || !self.top_bars.configured
+            || self.top_bars.closed
+        {
+            return;
+        }
+        let w = self.top_bars.req_w.max(8) as f32;
+        let h = self.top_bars.req_h.max(8) as f32;
+        let Some(mut canvas) = Canvas::new(w, h) else {
+            return;
+        };
+        let vb = tree.visual_bounds;
+        let origin = (-vb.x, -vb.y);
+        self.ui_runtime
+            .render_layout(&tree, &mut canvas, origin, 1.0);
+        let pw = canvas.pixmap.width();
+        let ph = canvas.pixmap.height();
+        let mut pixels = Vec::new();
+        canvas.to_argb8888(&mut pixels);
+        let Some(buf) = self.make_shm_buffer(qh, pw, ph, &pixels) else {
+            return;
+        };
+        let buffer = buf.buffer.clone();
+        self.buffers.push(buf);
+        if let Some(surface) = &self.top_bars.surface {
+            surface.attach(Some(&buffer), 0, 0);
+            surface.damage_buffer(0, 0, pw as i32, ph as i32);
+            surface.commit();
+            let _ = self.conn.flush();
+        }
+    }
+
+    fn sync_top_bars(&mut self, qh: &QueueHandle<Self>) {
+        if self.top_bars.closed {
+            self.destroy_top_bars_surface();
+        }
+        let Some(spec) = self.surface_spec("top-bars") else {
+            self.top_bars_layout = None;
+            self.destroy_top_bars_surface();
+            return;
+        };
+        let tree = self.ui_runtime.layout(&spec, UiSize::default());
+        let vb = tree.visual_bounds;
+        if tree.root.rect.w <= 0.0 || tree.root.rect.h <= 0.0 || vb.w <= 0.0 || vb.h <= 0.0 {
+            self.top_bars_layout = None;
+            self.destroy_top_bars_surface();
+            return;
+        }
+        let w = vb.w.ceil().max(8.0) as u32;
+        let h = vb.h.ceil().max(8.0) as u32;
+        self.top_bars_layout = Some(tree);
+        if self.top_bars.surface.is_none()
+            || self.top_bars.closed
+            || self.top_bars.req_w != w
+            || self.top_bars.req_h != h
+        {
+            self.create_top_bars_surface(qh, w, h);
+            return;
+        }
+        if self.top_bars.configured {
+            self.render_top_bars(qh);
+        }
+    }
+
     fn reload_state_file(&mut self) -> bool {
         let text = match read_file_limited(&self.paths.state_path, 8 * 1024 * 1024) {
             Some(t) => t,
@@ -534,6 +650,7 @@ impl App {
         if let Some(t) = parsed {
             self.ui_template = Some(t);
             self.bar_dirty = true;
+            self.top_bars_dirty = true;
             self.redraw_pending = true;
             self.log(&format!("template loaded: {}", self.template_path.display()));
             return true;
@@ -557,6 +674,9 @@ impl App {
             None => self.data.remove(ns),
         }
         self.bar_dirty = true;
+        if ns == "system" {
+            self.top_bars_dirty = true;
+        }
         self.redraw_pending = true;
         true
     }
@@ -607,6 +727,7 @@ impl App {
             Ok(theme) => {
                 self.ui_runtime = UiRuntime::new(theme);
                 self.bar_dirty = true;
+                self.top_bars_dirty = true;
                 self.osd_layout = None;
                 self.redraw_pending = true;
                 self.log(&format!("theme loaded: {}", self.theme_path.display()));
@@ -1556,6 +1677,9 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         bar_hotspot: None,
         bar_visible: false,
         bar_dirty: true,
+        top_bars: TopBarsSurface::default(),
+        top_bars_layout: None,
+        top_bars_dirty: true,
         fullscreen_check_at: 0,
         output_w: 1920.0,
         output_mode_w: 1920.0,
@@ -1623,6 +1747,10 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
                 app.render_bar(&qh, now, true);
             }
             app.bar_dirty = false;
+        }
+        if app.top_bars_dirty {
+            app.sync_top_bars(&qh);
+            app.top_bars_dirty = false;
         }
 
         let mut timeout = if app.meta_visible {

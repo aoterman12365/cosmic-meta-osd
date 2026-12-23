@@ -29,6 +29,16 @@ pub(crate) enum PointerTarget {
 }
 
 #[derive(Default)]
+pub(crate) struct TopBarsSurface {
+    pub(crate) surface: Option<wl_surface::WlSurface>,
+    pub(crate) layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+    pub(crate) configured: bool,
+    pub(crate) closed: bool,
+    pub(crate) req_w: u32,
+    pub(crate) req_h: u32,
+}
+
+#[derive(Default)]
 pub(crate) struct BarIslandSurface {
     pub(crate) surface: Option<wl_surface::WlSurface>,
     pub(crate) layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
@@ -110,6 +120,12 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
             .bar_islands
             .iter()
             .position(|i| i.layer_surface.as_ref().map(|l| l.id() == proxy.id()).unwrap_or(false));
+        let is_top_bars = state
+            .top_bars
+            .layer_surface
+            .as_ref()
+            .map(|l| l.id() == proxy.id())
+            .unwrap_or(false);
         let is_bar_hot = state
             .bar_hotspot
             .as_ref()
@@ -138,6 +154,9 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                         surface.commit();
                         let _ = state.conn.flush();
                     }
+                } else if is_top_bars {
+                    state.top_bars.configured = true;
+                    state.top_bars_dirty = true;
                 } else if let Some(idx) = bar_idx {
                     state.bar_islands[idx].configured = true;
                     state.bar_dirty = true;
@@ -159,6 +178,9 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                     state.redraw_pending = true;
                 } else if is_hot {
                     state.hot_closed = true;
+                } else if is_top_bars {
+                    state.top_bars.closed = true;
+                    state.top_bars_dirty = true;
                 } else if let Some(idx) = bar_idx {
                     state.bar_islands[idx].closed = true;
                     state.bar_dirty = true;

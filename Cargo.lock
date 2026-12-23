@@ -301,20 +301,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "meta-shell-top-bars"
-version = "0.4.0"
-dependencies = [
- "libc",
- "osd-core",
- "serde",
- "serde_json",
- "tiny-skia",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-wlr",
-]
-
-[[package]]
 name = "meta-ui"
 version = "0.4.0"
 dependencies = [

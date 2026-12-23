@@ -31,7 +31,6 @@ meta-shell-daemon (backend services; semantic data only)
 meta-shell (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text/gradient primitives
   ├── crates/meta-ui              static-template compiler + declarative UI runtime
-  ├── crates/top-bars             static top-edge progress bars reading data-system metrics
   └── crates/meta-shell           binary: Wayland layer-shell, inotify, template interpreter
 ```
 
@@ -340,7 +339,6 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/meta-shell/data-tray.json`: tray item list and icon paths
 - `$XDG_RUNTIME_DIR/meta-shell/data-media.json`: media metadata, state, palette and visualizer values
 - `~/.config/meta-shell/ui-template.json`: compiled static UI template (compiled from `examples/ui-source.json` with `meta-ui-compile`)
-- `~/.config/meta-shell/top-bars.json`: static geometry/colors for `meta-shell-top-bars`
 - `$XDG_RUNTIME_DIR/meta-shell/tray/icon-*.png`: backend-generated StatusNotifierItem tray icons
 - `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`: frontend → workspace service (`focus_window`, `refresh`, `activate_workspace`)
 - `~/.config/meta-shell/theme.json`: user-owned `meta-ui` theme and nine-slice skin metadata

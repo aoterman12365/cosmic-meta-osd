@@ -924,6 +924,134 @@
           ]
         }
       ]
+    },
+    "top-bars": {
+      "type": "Row",
+      "spacing": 0,
+      "align": "center",
+      "children": [
+        {
+          "type": "Dots",
+          "rows": 1,
+          "columns": 1,
+          "mask": 1,
+          "dot_radius": 3,
+          "dot_gap": 0,
+          "color": "#7aa2f7"
+        },
+        {
+          "type": "Bar",
+          "width": 120,
+          "height": 4,
+          "radius": 2,
+          "color": "#7aa2f7",
+          "track_color": "rgba(122, 162, 247, 0.22)",
+          "min": 50,
+          "max": 100,
+          "value": {
+            "$if": {
+              "$bind": "system.metrics.cpu.available"
+            },
+            "then": {
+              "$bind": "system.metrics.cpu.value"
+            },
+            "else": 0
+          }
+        },
+        {
+          "type": "Dots",
+          "rows": 1,
+          "columns": 1,
+          "mask": 1,
+          "dot_radius": 3,
+          "dot_gap": 0,
+          "color": "#b48eff"
+        },
+        {
+          "type": "Bar",
+          "width": 120,
+          "height": 4,
+          "radius": 2,
+          "color": "#b48eff",
+          "track_color": "rgba(180, 142, 255, 0.22)",
+          "min": 50,
+          "max": 100,
+          "value": {
+            "$if": {
+              "$bind": "system.metrics.memory.available"
+            },
+            "then": {
+              "$bind": "system.metrics.memory.value"
+            },
+            "else": 0
+          }
+        },
+        {
+          "type": "Dots",
+          "rows": 1,
+          "columns": 1,
+          "mask": 1,
+          "dot_radius": 3,
+          "dot_gap": 0,
+          "color": "#8ce99a"
+        },
+        {
+          "type": "Bar",
+          "width": 120,
+          "height": 4,
+          "radius": 2,
+          "color": "#8ce99a",
+          "track_color": "rgba(140, 233, 154, 0.22)",
+          "min": 0,
+          "max": 100,
+          "value": {
+            "$if": {
+              "$bind": "system.metrics.battery.available"
+            },
+            "then": {
+              "$bind": "system.metrics.battery.value"
+            },
+            "else": 0
+          }
+        },
+        {
+          "type": "Dots",
+          "rows": 1,
+          "columns": 1,
+          "mask": 1,
+          "dot_radius": 3,
+          "dot_gap": 0,
+          "color": "#ffb86c"
+        },
+        {
+          "type": "Bar",
+          "width": 120,
+          "height": 4,
+          "radius": 2,
+          "color": "#ffb86c",
+          "track_color": "rgba(255, 184, 108, 0.22)",
+          "min": 50,
+          "max": 90,
+          "value": {
+            "$if": {
+              "$bind": "system.metrics.temperature.available"
+            },
+            "then": {
+              "$bind": "system.metrics.temperature.value"
+            },
+            "else": 0
+          }
+        },
+        {
+          "type": "Dots",
+          "rows": 1,
+          "columns": 1,
+          "mask": 1,
+          "dot_radius": 3,
+          "dot_gap": 0,
+          "color": "#ff5f6d"
+        }
+      ]
     }
   }
 }

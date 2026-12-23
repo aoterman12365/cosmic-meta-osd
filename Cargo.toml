@@ -4,7 +4,6 @@ members = [
   "crates/osd-core",
   "crates/meta-ui",
   "crates/meta-shell",
-  "crates/top-bars",
   "tools/text-glass-lab",
 ]
 

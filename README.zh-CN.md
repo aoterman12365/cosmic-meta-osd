@@ -31,8 +31,7 @@ meta-shell-daemon（后端服务；只发布语义数据）
 meta-shell（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变基础原语
   ├── crates/meta-ui              静态模板编译器 + 声明式 UI 运行时
-  ├── crates/top-bars             静态顶部进度条，读取 data-system 指标
-  └── crates/meta-shell           可执行文件：Wayland layer-shell、inotify、模板解释器
+  └── crates/meta-shell           可执行文件：Wayland layer-shell（OSD/bar/top-bars）、inotify、模板解释器
 ```
 
 - 媒体元数据由 `meta-shell-media` 通过 MPRIS D-Bus 读取并以语义数据写入 `data-media.json`；全部视觉布局由前端静态模板负责。
@@ -318,7 +317,6 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/meta-shell/cava-<pid
 - `$XDG_RUNTIME_DIR/meta-shell/data-tray.json`：托盘 item 列表和图标路径
 - `$XDG_RUNTIME_DIR/meta-shell/data-media.json`：媒体元数据、状态、取色和可视化数值
 - `~/.config/meta-shell/ui-template.json`：静态 UI 模板（用 `meta-ui-compile` 从 `examples/ui-source.json` 编译）
-- `~/.config/meta-shell/top-bars.json`：`meta-shell-top-bars` 的静态几何与颜色
 - `$XDG_RUNTIME_DIR/meta-shell/tray/icon-*.png`：后端生成的 StatusNotifierItem 托盘图标
 - `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`：前端 → workspace 服务（`focus_window`、`refresh`、`activate_workspace`）
 - `~/.config/meta-shell/theme.json`：用户维护的 `meta-ui` 主题和九宫格皮肤元数据
