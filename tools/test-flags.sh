@@ -2,10 +2,10 @@
 set -euo pipefail
 
 RUNTIME="${META_SHELL_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/meta-shell}"
-UI_FILE="$RUNTIME/bar-ui.json"
+DATA_FILE="$RUNTIME/data-system.json"
 
 show_flags() {
-  python3 - "$UI_FILE" <<'PY'
+  python3 - "$DATA_FILE" <<'PY'
 import json, sys
 p = sys.argv[1]
 try:
@@ -13,29 +13,16 @@ try:
 except Exception as e:
     print(f'cannot read {p}: {e}')
     sys.exit(1)
-
-def walk(node):
-    if not isinstance(node, dict):
-        return []
-    out = []
-    kind = node.get('type')
-    if kind == 'Dots' and node.get('style') == 'bar.flags':
-        out.append(node)
-    for child in node.get('children', []):
-        out.extend(walk(child))
-    return out
-
-center = (d.get('islands') or {}).get('center') or {}
-flags = next(iter(walk(center.get('root', {}))), None)
-if flags is None:
-    print('flags node not present in bar-ui.json center island')
-    sys.exit(1)
-mask = int(flags.get('mask', 0))
-print(f"flags mask=0x{mask:x} color={flags.get('color')} dot_radius={flags.get('dot_radius')}")
-labels = []
-if mask & 1: labels.append('microphone')
-if mask & 2: labels.append('notification')
-if mask & 4: labels.append('volume')
+flags = d.get('flags') or {}
+labels = [name for key, name in (
+    ('microphone', 'microphone'),
+    ('notifications', 'notification'),
+    ('volume', 'volume'),
+) if flags.get(key)]
+print(
+    f"flags microphone={bool(flags.get('microphone'))} "
+    f"notifications={bool(flags.get('notifications'))} volume={bool(flags.get('volume'))}"
+)
 print('active:', ', '.join(labels) if labels else 'none')
 PY
 }

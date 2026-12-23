@@ -22,29 +22,22 @@
 ## 🧩 架构
 
 ```text
-meta-shell-daemon（后端服务）
-  ├── meta-shell-workspaces  providers + evdev Meta + 工作区/图标快照 -> state.json, icons.json
-  ├── meta-shell-system      CPU / 内存 / 电池 / 温度 / 网络 / 音量 -> system.json
-  ├── meta-shell-tray        StatusNotifierItem -> tray.json, tray/
-  ├── meta-shell-media       MPRIS 视图数据 + 封面路径/取色 -> data-media.json
-  └── 动态视图数据 -> data-system.json / data-workspaces.json / data-tray.json
+meta-shell-daemon（后端服务；只发布语义数据）
+  ├── meta-shell-workspaces  按 WM 拆分的 provider 程序 + evdev Meta -> state.json, icons.json, data-workspaces.json
+  ├── meta-shell-system      指标 + 网络 + flags -> data-system.json
+  ├── meta-shell-tray        StatusNotifierItem 列表 -> data-tray.json, tray/
+  └── meta-shell-media       MPRIS 元数据/状态/取色 -> data-media.json
 
 meta-shell（本仓库，Rust workspace）
-  ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
-  ├── crates/widget-system        OSD 左侧圆角正方形系统指标 widget（进度条 + 居中数值）
-  ├── crates/widget-tray          系统托盘图标网格（每列 4 个，读取后端 tray.json）
-  ├── crates/workspace-empty      空工作区可点击占位窗口组件（适配 sway/Hyprland 等非动态工作区 WM）
-  ├── crates/widget-workspaces    工作区 pill 与应用图标
-  ├── crates/widget-separator     垂直分隔线
-  ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
+  ├── crates/osd-core             配置、状态解析、canvas/文字/渐变基础原语
   ├── crates/meta-ui              静态模板编译器 + 声明式 UI 运行时
+  ├── crates/top-bars             静态顶部进度条，读取 data-system 指标
   └── crates/meta-shell           可执行文件：Wayland layer-shell、inotify、模板解释器
 ```
 
-- 媒体元数据由前端通过 MPRIS D-Bus（`org.mpris.MediaPlayer2.Player`）直接读取，不会写进后端 `state.json`。
+- 媒体元数据由 `meta-shell-media` 通过 MPRIS D-Bus 读取并以语义数据写入 `data-media.json`；全部视觉布局由前端静态模板负责。
 - 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
-- 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
-- cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
+- 媒体可视化目前由 `data-media.json` 中的数值渲染静态占位条；实时 cava 采集暂缓。
 - 顶栏和 OSD 共用同一个进程和 Wayland 连接。`ui-template.json` 从 `ui-source.json` 静态编译一次（组件嵌套、绑定、repeat、条件、数据依赖）；后端服务只发布动态视图数据（`data-*.json`）。前端实例化对应 surface 模板、绑定数据、交给 `meta-ui` 布局渲染，并通过 IPC 分发 action。hover 高亮、过渡动画和实时 cava 可视化暂时停用。
 
 ## ✨ 功能亮点
@@ -61,17 +54,17 @@ meta-shell（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- 🪟 **贴顶浮动 bar**：中心岛由后端 `meta-shell-bar` 生成 `meta-ui` 声明式 spec，前端用九宫格皮肤渲染；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`），不占窗口空间
+- 🪟 **贴顶浮动 bar**：中心岛从静态 `ui-template.json` 与 `data-*.json` 视图数据实例化，再交给九宫格皮肤渲染；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`），不占窗口空间
 - ⚡ **中心灵动岛事件提示**：内容生成器在数值过高时把对应 item 颜色设为红色；在突然升高/状态变化时发送一次 beat 事件，中心灵动岛短时展开显示该组件内容和当前颜色（红/白），随后收回恢复时间；不含水波或 ECG 线
-- 🧩 **插件化 OSD 布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`tray`、`media`。顶栏内容由后端 `bar_content` 生成完整 `BarItem`
-- ⚡ **热更新**：约 1 秒内热加载 `config.json` / `theme.json`；inotify 热加载 `state.json` / `icons.json` / `system.json` / `bar-ui.json`
+- 🧩 **静态模板布局**：OSD 与 bar 结构位于 `ui-source.json` / 编译后的 `ui-template.json`；组件包含 `system`、`separator`、`workspaces`、`tray`、`media` 和中心岛
+- ⚡ **热更新**：约 1 秒内热加载 `config.json` / `theme.json`；`ui-template.json` 受监听，`data-*.json` 通过 inotify 热加载
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
 
 ## 📦 依赖
 
 - 支持 `zwlr_layer_shell_v1` 和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
-- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 后端服务（`meta-shell-workspaces`、`meta-shell-system`、`meta-shell-tray`、`meta-shell-bar`、`meta-shell-topbars`）
+- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 后端服务（`meta-shell-workspaces`、`meta-shell-system`、`meta-shell-tray`、`meta-shell-media`）
 - 可选的 `cava`（1.0+，用于音频可视化；不在 `PATH` 时自动禁用可视化而不影响其它功能）
 - 打包构建需要启用 flakes 的 Nix（也可以直接 `cargo build`）
 
@@ -320,7 +313,13 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/meta-shell/cava-<pid
 - `$XDG_RUNTIME_DIR/meta-shell/state.json`：`meta_held`、`fullscreen`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
 - `$XDG_RUNTIME_DIR/meta-shell/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`：预渲染图标
-- `$XDG_RUNTIME_DIR/meta-shell/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
+- `$XDG_RUNTIME_DIR/meta-shell/data-system.json`：语义指标 / 网络 / flags 数据
+- `$XDG_RUNTIME_DIR/meta-shell/data-workspaces.json`：工作区、窗口和 bar 标签数据
+- `$XDG_RUNTIME_DIR/meta-shell/data-tray.json`：托盘 item 列表和图标路径
+- `$XDG_RUNTIME_DIR/meta-shell/data-media.json`：媒体元数据、状态、取色和可视化数值
+- `~/.config/meta-shell/ui-template.json`：静态 UI 模板（用 `meta-ui-compile` 从 `examples/ui-source.json` 编译）
+- `~/.config/meta-shell/top-bars.json`：`meta-shell-top-bars` 的静态几何与颜色
+- `$XDG_RUNTIME_DIR/meta-shell/tray/icon-*.png`：后端生成的 StatusNotifierItem 托盘图标
 - `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`：前端 → workspace 服务（`focus_window`、`refresh`、`activate_workspace`）
 - `~/.config/meta-shell/theme.json`：用户维护的 `meta-ui` 主题和九宫格皮肤元数据
 

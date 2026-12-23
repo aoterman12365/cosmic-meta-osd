@@ -586,3 +586,73 @@ fn checked_in_template_is_compiled_from_source() {
             .unwrap();
     assert_eq!(compiled, checked);
 }
+
+#[test]
+fn template_helpers_format_flags_and_gradient() {
+    let source = serde_json::json!({
+        "components": {},
+        "surfaces": {
+            "test": {
+                "type": "Column",
+                "children": [
+                    {
+                        "type": "Text",
+                        "text": {
+                            "$format": {
+                                "value": { "$bind": "metrics.cpu.value" },
+                                "available": { "$bind": "metrics.cpu.available" },
+                                "prefix": "C",
+                                "suffix": "%",
+                                "decimals": 0
+                            }
+                        }
+                    },
+                    {
+                        "type": "Dots",
+                        "mask": {
+                            "$bits": [
+                                { "$bind": "flags.microphone" },
+                                { "$bind": "flags.notifications" },
+                                { "$bind": "flags.volume" }
+                            ]
+                        }
+                    },
+                    {
+                        "type": "Panel",
+                        "background_gradient": {
+                            "$gradient": {
+                                "colors": { "$bind": "media.palette" },
+                                "base": "rgb(18, 19, 24)",
+                                "mix": 0.42,
+                                "angle": 135,
+                                "opacity": 0.92
+                            }
+                        }
+                    },
+                    {
+                        "type": "Text",
+                        "text": { "$first_upper": { "$bind": "tray.items.0.id" } }
+                    }
+                ]
+            }
+        }
+    });
+    let compiled = meta_ui::compile_template(&source).unwrap();
+    let template = Template::parse(&compiled.to_string()).unwrap();
+    let mut data = DataStore::new();
+    data.insert(
+        "metrics",
+        serde_json::json!({ "cpu": { "available": true, "value": 42.4 } }),
+    );
+    data.insert(
+        "flags",
+        serde_json::json!({ "microphone": false, "notifications": true, "volume": true }),
+    );
+    data.insert("media", serde_json::json!({ "palette": ["#ff0000", "#0000ff"] }));
+    data.insert("tray", serde_json::json!({ "items": [{ "id": "fcitx" }] }));
+    let spec = template.surface_spec("test", &data).unwrap().unwrap();
+    assert_eq!(spec.root.children[0].text.as_deref(), Some("C42%"));
+    assert_eq!(spec.root.children[1].mask, Some(6));
+    assert!(spec.root.children[2].props.background_gradient.is_some());
+    assert_eq!(spec.root.children[3].text.as_deref(), Some("Fcitx"));
+}
