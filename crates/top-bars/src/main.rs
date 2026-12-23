@@ -27,6 +27,8 @@ struct RawFile {
     #[serde(default = "default_dot_radius")]
     dot_radius: f32,
     #[serde(default)]
+    dot_colors: Vec<String>,
+    #[serde(default)]
     items: Vec<RawItem>,
 }
 
@@ -42,10 +44,6 @@ struct RawItem {
     #[serde(default = "default_color")]
     color: String,
     #[serde(default)]
-    dot_left_color: Option<String>,
-    #[serde(default)]
-    dot_right_color: Option<String>,
-    #[serde(default)]
     progress: f32,
 }
 
@@ -55,8 +53,6 @@ struct BarItem {
     length: f32,
     width: f32,
     color: Rgba,
-    dot_left_color: Rgba,
-    dot_right_color: Rgba,
     progress: f32,
 }
 
@@ -65,6 +61,7 @@ struct Bars {
     margin_top: f32,
     track_opacity: f32,
     dot_radius: f32,
+    dot_colors: Vec<Rgba>,
     items: Vec<BarItem>,
 }
 
@@ -77,22 +74,10 @@ impl Bars {
             .filter(|it| it.length > 0.0 && it.width > 0.0)
             .map(|it| {
                 let color = parse_color(&it.color).unwrap_or(Rgba::new(1.0, 1.0, 1.0, 1.0));
-                let dot_left_color = it
-                    .dot_left_color
-                    .as_deref()
-                    .and_then(parse_color)
-                    .unwrap_or(color);
-                let dot_right_color = it
-                    .dot_right_color
-                    .as_deref()
-                    .and_then(parse_color)
-                    .unwrap_or(color);
                 BarItem {
                     length: it.length.max(1.0),
                     width: it.width.max(1.0),
                     color,
-                    dot_left_color,
-                    dot_right_color,
                     progress: it.progress.clamp(0.0, 1.0),
                 }
             })
@@ -100,11 +85,30 @@ impl Bars {
         if items.is_empty() {
             return None;
         }
+        let mut dot_colors: Vec<Rgba> = raw
+            .dot_colors
+            .iter()
+            .filter_map(|s| parse_color(s))
+            .collect();
+        let n = items.len();
+        let mut derived = Vec::new();
+        if n > 0 {
+            derived.push(items[0].color);
+            for it in items.iter().skip(1) {
+                derived.push(it.color);
+            }
+            derived.push(items[n - 1].color);
+        }
+        for i in dot_colors.len()..derived.len() {
+            dot_colors.push(derived[i]);
+        }
+        dot_colors.truncate(n + 1);
         Some(Self {
             gap: raw.gap.max(0.0),
             margin_top: raw.margin_top.max(0.0),
             track_opacity: raw.track_opacity.clamp(0.0, 1.0),
             dot_radius: raw.dot_radius.max(0.0),
+            dot_colors,
             items,
         })
     }
@@ -316,13 +320,28 @@ impl App {
                 let fr = radius.min(fw * 0.5);
                 canvas.fill_round_rect(x, y, fw.max(1.0), item.width, fr, item.color);
             }
-            if bars.dot_radius > 0.0 {
-                let cy = h as f32 * 0.5;
-                let r = bars.dot_radius.min(h as f32 * 0.5);
-                canvas.fill_circle(x, cy, r, item.dot_left_color);
-                canvas.fill_circle(x + item.length, cy, r, item.dot_right_color);
-            }
             x += item.length + bars.gap;
+        }
+        if bars.dot_radius > 0.0 {
+            let cy = h as f32 * 0.5;
+            let r = bars.dot_radius.min(h as f32 * 0.5);
+            if let Some(first) = bars.dot_colors.first() {
+                canvas.fill_circle(bars.dot_radius, cy, r, *first);
+            }
+            for i in 1..bars.items.len() {
+                let cx = bars.dot_radius
+                    + bars.items[..i].iter().map(|it| it.length).sum::<f32>()
+                    + bars.gap * (i as f32 - 0.5);
+                if let Some(color) = bars.dot_colors.get(i) {
+                    canvas.fill_circle(cx, cy, r, *color);
+                }
+            }
+            if let Some(last) = bars.dot_colors.get(bars.items.len()) {
+                let cx = bars.dot_radius
+                    + bars.items.iter().map(|it| it.length).sum::<f32>()
+                    + bars.gap * bars.items.len().saturating_sub(1) as f32;
+                canvas.fill_circle(cx, cy, r, *last);
+            }
         }
         let pw = canvas.pixmap.width();
         let ph = canvas.pixmap.height();
