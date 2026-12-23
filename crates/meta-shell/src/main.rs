@@ -555,9 +555,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         }
         if let Some(idx) = ino_idx {
             if pfds[idx].revents & libc::POLLIN != 0 {
-                if app.process_inotify() {
-                    app.redraw_pending = true;
-                }
+                let _ = app.process_inotify();
             }
         }
         app.update_visibility(monotonic_ms());

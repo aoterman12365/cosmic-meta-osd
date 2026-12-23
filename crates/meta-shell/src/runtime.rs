@@ -74,6 +74,38 @@ impl App {
         false
     }
 
+    fn mark_namespace_dirty(&mut self, ns: &str) {
+        let (osd_dep, bar_dep, hosted_dep) = match self.ui_template.as_ref() {
+            Some(template) => {
+                let depends = |name: &str| {
+                    template
+                        .dependencies
+                        .get(name)
+                        .map(|deps| deps.iter().any(|d| d == ns))
+                        .unwrap_or(false)
+                };
+                let bar_dep = ["bar.left", "bar.center", "bar.right"]
+                    .iter()
+                    .any(|name| depends(name));
+                let hosted_dep = template
+                    .hosted_surface_names()
+                    .iter()
+                    .any(|name| depends(name));
+                (depends("osd"), bar_dep, hosted_dep)
+            }
+            None => (true, true, true),
+        };
+        if bar_dep {
+            self.bar_dirty = true;
+        }
+        if hosted_dep {
+            self.hosted_dirty = true;
+        }
+        if osd_dep && self.visible {
+            self.redraw_pending = true;
+        }
+    }
+
     pub(crate) fn reload_data_namespace(&mut self, file_name: &str) -> bool {
         if !file_name.starts_with("data-") || !file_name.ends_with(".json") {
             return false;
@@ -89,9 +121,7 @@ impl App {
             Some(value) => self.data.insert(ns.to_string(), value),
             None => self.data.remove(ns),
         }
-        self.bar_dirty = true;
-        self.hosted_dirty = true;
-        self.redraw_pending = true;
+        self.mark_namespace_dirty(ns);
         true
     }
 
@@ -114,8 +144,7 @@ impl App {
         self.local_hm = hm.clone();
         self.data
             .insert("local", serde_json::json!({ "hm": hm }));
-        self.bar_dirty = true;
-        self.hosted_dirty = true;
+        self.mark_namespace_dirty("local");
         true
     }
 
