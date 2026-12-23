@@ -29,6 +29,8 @@ pub struct BarItem {
     #[serde(default)]
     pub align: Option<String>,
     #[serde(default)]
+    pub valign: Option<String>,
+    #[serde(default)]
     pub anchor_center: bool,
     #[serde(default)]
     pub beat: u64,
@@ -60,6 +62,7 @@ mod tests {
             order: Some(2),
             slots: Some(4),
             align: Some("right".into()),
+            valign: Some("line".into()),
             anchor_center: true,
             beat: 7,
             visible: true,

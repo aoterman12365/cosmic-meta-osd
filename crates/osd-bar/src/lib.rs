@@ -28,6 +28,7 @@ struct ResolvedItem {
     weight: u16,
     color: Rgba,
     align: String,
+    valign: String,
     slots: u32,
     anchor_center: bool,
     beat: u64,
@@ -198,6 +199,7 @@ impl BarModel {
                 .and_then(parse_color)
                 .unwrap_or(cfg.bar.text_color);
             let align = item.align.clone().unwrap_or_else(|| "left".into());
+            let valign = item.valign.clone().unwrap_or_else(|| "ink".into());
             let island = match item.island.as_deref().unwrap_or("right") {
                 "left" => SIDE_LEFT,
                 "center" => SIDE_CENTER,
@@ -211,6 +213,7 @@ impl BarModel {
                 weight,
                 color,
                 align,
+                valign,
                 slots: item.slots.unwrap_or(0),
                 anchor_center: item.anchor_center,
                 beat: item.beat,
@@ -632,7 +635,9 @@ fn draw_item(
         "center" => rect.x + (rect.w - tw).max(0.0) * 0.5,
         _ => rect.x,
     };
-    let y = if let Some((_vw, vh, _vx, vy)) =
+    let y = if it.valign == "line" {
+        rect.y + (rect.h - th) / 2.0
+    } else if let Some((_vw, vh, _vx, vy)) =
         text.visual_bounds(&it.text, size, it.weight, &it.font)
     {
         rect.y + (rect.h - vh) / 2.0 - vy

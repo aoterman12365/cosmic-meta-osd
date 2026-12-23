@@ -1621,6 +1621,7 @@ fn bars_items_equal(a: &[osd_core::BarItem], b: &[osd_core::BarItem]) -> bool {
             && x.order == y.order
             && x.slots == y.slots
             && x.align == y.align
+            && x.valign == y.valign
             && x.anchor_center == y.anchor_center
             && x.beat == y.beat
             && x.visible == y.visible
