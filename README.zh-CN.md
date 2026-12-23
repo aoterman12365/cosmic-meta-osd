@@ -26,10 +26,8 @@ meta-shell-daemon（后端服务）
   ├── meta-shell-workspaces  providers + evdev Meta + 工作区/图标快照 -> state.json, icons.json
   ├── meta-shell-system      CPU / 内存 / 电池 / 温度 / 网络 / 音量 -> system.json
   ├── meta-shell-tray        StatusNotifierItem -> tray.json, tray/
-  ├── meta-shell-bar         bar/widget 语义与 flags -> bar-ui.json（meta-ui spec）
-  ├── meta-shell-topbars     顶部进度条 -> top-bars.json
-  ├── meta-shell-media       MPRIS 元数据 + 封面路径/取色 -> media.json
-  └── meta-shell-osd         OSD widget 语义与布局 -> osd-ui.json（meta-ui spec）
+  ├── meta-shell-media       MPRIS 视图数据 + 封面路径/取色 -> data-media.json
+  └── 动态视图数据 -> data-system.json / data-workspaces.json / data-tray.json
 
 meta-shell（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
@@ -39,16 +37,15 @@ meta-shell（本仓库，Rust workspace）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
-  ├── crates/meta-ui              轻量声明式 UI 运行时（JSON 树、布局、九宫格皮肤、action）
-  ├── crates/osd-bar              旧 bar 布局 crate（迁移期兼容保留）
-  └── crates/meta-shell           可执行文件：Wayland layer-shell、inotify、主循环
+  ├── crates/meta-ui              静态模板编译器 + 声明式 UI 运行时
+  └── crates/meta-shell           可执行文件：Wayland layer-shell、inotify、模板解释器
 ```
 
 - 媒体元数据由前端通过 MPRIS D-Bus（`org.mpris.MediaPlayer2.Player`）直接读取，不会写进后端 `state.json`。
 - 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
-- 顶栏和 OSD 共用同一个进程和 Wayland 连接。中心岛（`bar-ui.json`）和 OSD（`osd-ui.json`）都由后端生成声明式 `meta-ui` spec，前端只负责 surface 宿主、显隐、输入命中测试和 IPC action 分发。OSD 迁移目前是静态版本：hover 高亮、过渡动画和 cava 可视化暂时停用，工作区点击仍通过 `workspaces.sock` 发送动作。
+- 顶栏和 OSD 共用同一个进程和 Wayland 连接。`ui-template.json` 从 `ui-source.json` 静态编译一次（组件嵌套、绑定、repeat、条件、数据依赖）；后端服务只发布动态视图数据（`data-*.json`）。前端实例化对应 surface 模板、绑定数据、交给 `meta-ui` 布局渲染，并通过 IPC 分发 action。hover 高亮、过渡动画和实时 cava 可视化暂时停用。
 
 ## ✨ 功能亮点
 
@@ -325,7 +322,6 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/meta-shell/cava-<pid
 - `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/meta-shell/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
 - `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`：前端 → workspace 服务（`focus_window`、`refresh`、`activate_workspace`）
-- `$XDG_RUNTIME_DIR/meta-shell/bar.sock`：前端 → bar 生成器（`trigger_alert`）
 - `~/.config/meta-shell/theme.json`：用户维护的 `meta-ui` 主题和九宫格皮肤元数据
 
 可用 `META_SHELL_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。

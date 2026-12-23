@@ -1,5 +1,5 @@
 use image::{Rgba, RgbaImage};
-use meta_ui::{Action, NodeKind, Size, Theme, UiRuntime, UiSpec};
+use meta_ui::{Action, DataStore, NodeKind, Size, Template, Theme, UiRuntime, UiSpec};
 use osd_core::Canvas;
 use std::fs;
 use std::path::PathBuf;
@@ -523,4 +523,66 @@ fn stretch_and_height_fraction_layout() {
     assert!((sep.rect.y - 10.0).abs() < 0.01, "sep.y={}", sep.rect.y);
     assert!((sep.children[0].rect.h - 20.0).abs() < 0.01);
     assert!((stretched.rect.h - 40.0).abs() < 0.01, "stretched.h={}", stretched.rect.h);
+}
+
+#[test]
+fn template_compile_bind_repeat_and_if() {
+    let source = serde_json::json!({
+        "components": {
+            "line": {
+                "$if": { "$bind": "line.show" },
+                "type": "Text",
+                "text": { "$bind": "line.text" }
+            }
+        },
+        "surfaces": {
+            "test": {
+                "type": "Column",
+                "children": [
+                    {
+                        "$repeat": { "source": { "$bind": "lines.items" }, "as": "line" },
+                        "$ref": "line"
+                    }
+                ]
+            }
+        }
+    });
+    let compiled = meta_ui::compile_template(&source).unwrap();
+    assert_eq!(
+        compiled["dependencies"]["test"],
+        serde_json::json!(["lines"])
+    );
+    let template = Template::parse(&compiled.to_string()).unwrap();
+    let mut data = DataStore::new();
+    data.insert(
+        "lines",
+        serde_json::json!({
+            "items": [
+                { "text": "one", "show": true },
+                { "text": "two", "show": false },
+                { "text": "three", "show": true }
+            ]
+        }),
+    );
+    let spec = template.surface_spec("test", &data).unwrap().unwrap();
+    let texts: Vec<&str> = spec
+        .root
+        .children
+        .iter()
+        .filter_map(|n| n.text.as_deref())
+        .collect();
+    assert_eq!(texts, vec!["one", "three"]);
+}
+
+#[test]
+fn checked_in_template_is_compiled_from_source() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("examples/ui-source.json")).unwrap())
+            .unwrap();
+    let compiled = meta_ui::compile_template(&source).unwrap();
+    let checked: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("examples/ui-template.json")).unwrap())
+            .unwrap();
+    assert_eq!(compiled, checked);
 }

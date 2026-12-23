@@ -26,10 +26,8 @@ meta-shell-daemon (backend services)
   ├── meta-shell-workspaces  providers + evdev Meta + workspace/icon snapshot -> state.json, icons.json
   ├── meta-shell-system      CPU / memory / battery / temperature / network / volume -> system.json
   ├── meta-shell-tray        StatusNotifierItem client -> tray.json, tray/
-  ├── meta-shell-bar         bar/widget semantics + flags -> bar-ui.json (meta-ui spec)
-  ├── meta-shell-topbars     top progress bars -> top-bars.json
-  ├── meta-shell-media       MPRIS metadata + cover path/palette -> media.json
-  └── meta-shell-osd         OSD widget semantics/layout -> osd-ui.json (meta-ui spec)
+  ├── meta-shell-media       MPRIS view data + cover path/palette -> data-media.json
+  └── dynamic view data files -> data-system.json / data-workspaces.json / data-tray.json
 
 meta-shell (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text/gradient, widget trait/registry
@@ -39,16 +37,15 @@ meta-shell (this repository, Rust workspace)
   ├── crates/widget-workspaces    workspace pills and app icons
   ├── crates/widget-separator     vertical separator
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
-  ├── crates/meta-ui              small declarative UI runtime (JSON tree, layout, 9-slice skins, actions)
-  ├── crates/osd-bar              legacy bar layout crate (kept for compatibility during migration)
-  └── crates/meta-shell           binary: Wayland layer-shell, inotify, main loop
+  ├── crates/meta-ui              static-template compiler + declarative UI runtime
+  └── crates/meta-shell           binary: Wayland layer-shell, inotify, template interpreter
 ```
 
 - Media metadata is queried directly from MPRIS D-Bus (`org.mpris.MediaPlayer2.Player`) by the frontend; it is never copied into the backend `state.json`.
 - The frontend does not scan `.desktop` files or open input devices; workspace and icon state (including the scratchpad workspace) come from the backend files. Scratchpad windows are emitted by the backend as a regular workspace entry with a distinct name, so the frontend renders them with the exact same workspace pill code.
 - Widgets are Rust workspace crates registered through a `Widget` trait + `WidgetRegistry`; the `layout` array controls their order.
 - cava is started only when the OSD is visible, media is playing and visualizer is enabled; it is stopped immediately on hide or pause.
-- The floating bar and OSD share one process and Wayland connection. Both the center island (`bar-ui.json`) and OSD (`osd-ui.json`) are declarative `meta-ui` specs rendered by the frontend; the frontend only owns surface hosting, visibility, input hit-testing and IPC action dispatch. The OSD migration is static for now: hover highlight, transition animations and the cava visualizer are temporarily disabled, and workspace click actions are sent over `workspaces.sock`.
+- The floating bar and OSD share one process and Wayland connection. `ui-template.json` is compiled once from `ui-source.json` (components, nesting, bindings, repeats, conditions and data dependencies); backend services publish only dynamic view data (`data-*.json`). The frontend instantiates the matching surface template, binds data, runs `meta-ui` layout/render and routes actions over IPC. Hover highlight, transition animations and live cava visualization are temporarily disabled.
 
 ## ✨ Highlights
 
@@ -346,12 +343,13 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/meta-shell/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`: pre-rendered icons
 - `$XDG_RUNTIME_DIR/meta-shell/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
-- `$XDG_RUNTIME_DIR/meta-shell/bar-ui.json`: backend-generated declarative `meta-ui` islands (center/left/right)
-- `$XDG_RUNTIME_DIR/meta-shell/osd-ui.json`: backend-generated declarative `meta-ui` OSD spec (`spec` may be `null` when no widget is visible)
-- `$XDG_RUNTIME_DIR/meta-shell/media.json`: MPRIS metadata, playback status, cover path/palette and playback position for the OSD generator
+- `$XDG_RUNTIME_DIR/meta-shell/data-system.json`: system/bar/top-bars view data
+- `$XDG_RUNTIME_DIR/meta-shell/data-workspaces.json`: OSD workspace and bar workspace-label view data
+- `$XDG_RUNTIME_DIR/meta-shell/data-tray.json`: tray icon grid view data
+- `$XDG_RUNTIME_DIR/meta-shell/data-media.json`: media card view data
+- `~/.config/meta-shell/ui-template.json`: compiled static UI template (compiled from `examples/ui-source.json` with `meta-ui-compile`)
 - `$XDG_RUNTIME_DIR/meta-shell/tray.json` + `tray/icon-*.png`: backend-generated StatusNotifierItem tray icons for `widgets.tray`
 - `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`: frontend → workspace service (`focus_window`, `refresh`, `activate_workspace`)
-- `$XDG_RUNTIME_DIR/meta-shell/bar.sock`: frontend → bar generator (`trigger_alert`)
 - `~/.config/meta-shell/theme.json`: user-owned `meta-ui` theme and nine-slice skin metadata
 
 Override the runtime directory with `META_SHELL_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
