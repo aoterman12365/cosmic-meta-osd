@@ -2,13 +2,13 @@ use crate::spec::Fit;
 use crate::theme::{ResolvedSkin, Theme};
 use image::imageops::{self, FilterType};
 use image::RgbaImage;
-use osd_core::render::{rgba_image_to_pixmap, Canvas};
+use osd_core::render::{rgba_image_to_pixmap, round_rect_path, Canvas};
 use osd_core::Rect;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{FillRule, FilterQuality, Mask, Pixmap, PixmapPaint, Transform};
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct SliceKey {
@@ -188,6 +188,7 @@ impl AssetStore {
         origin: (f32, f32),
         fit: Fit,
         opacity: f32,
+        radius: f32,
     ) -> bool {
         if rect.w <= 0.0 || rect.h <= 0.0 || opacity <= 0.0 {
             return false;
@@ -221,7 +222,38 @@ impl AssetStore {
         };
         let px = ((origin.0 + rect.x) * canvas.scale).round() as i32;
         let py = ((origin.1 + rect.y) * canvas.scale).round() as i32;
-        canvas.draw_pixmap_px(px, py, pix, opacity.clamp(0.0, 1.0));
+        let opacity = opacity.clamp(0.0, 1.0);
+        if radius > 0.0 {
+            let x0 = (origin.0 + rect.x) * canvas.scale;
+            let y0 = (origin.1 + rect.y) * canvas.scale;
+            let r = radius * canvas.scale;
+            if let Some(path) = round_rect_path(
+                x0,
+                y0,
+                pix.width() as f32,
+                pix.height() as f32,
+                r,
+            ) {
+                if let Some(mut mask) = Mask::new(canvas.pixmap.width(), canvas.pixmap.height()) {
+                    mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+                    let paint = PixmapPaint {
+                        opacity,
+                        blend_mode: tiny_skia::BlendMode::SourceOver,
+                        quality: FilterQuality::Bilinear,
+                    };
+                    canvas.pixmap.as_mut().draw_pixmap(
+                        px,
+                        py,
+                        pix.as_ref(),
+                        &paint,
+                        Transform::identity(),
+                        Some(&mask),
+                    );
+                    return true;
+                }
+            }
+        }
+        canvas.draw_pixmap_px(px, py, pix, opacity);
         true
     }
 }

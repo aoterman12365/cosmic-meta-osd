@@ -1,19 +1,19 @@
 use crate::assets::AssetStore;
-use crate::spec::{Align, Dim, Justify, LayoutMode, Node, NodeKind, StyleProps, UiSpec};
+use crate::spec::{Action, Align, Dim, Justify, LayoutMode, Node, NodeKind, StyleProps, UiSpec};
 use crate::theme::{Insets, Theme};
 use osd_core::{Rect, Size, TextEngine};
 
 #[derive(Clone, Debug)]
 pub struct Hit {
     pub id: Option<String>,
-    pub action: String,
+    pub action: Action,
 }
 
 #[derive(Clone, Debug)]
 pub struct LayoutNode {
     pub kind: NodeKind,
     pub id: Option<String>,
-    pub action: Option<String>,
+    pub action: Option<Action>,
     pub state: Option<String>,
     pub rect: Rect,
     pub props: StyleProps,
@@ -115,6 +115,7 @@ fn measure_node(
             Size::new(iw + pad.x(), ih + pad.y())
         }
         NodeKind::Rectangle | NodeKind::Spacer => Size::new(pad.x(), pad.y()),
+        NodeKind::Clock => Size::new(32.0 + pad.x(), 32.0 + pad.y()),
         NodeKind::Bar => Size::new(pad.x(), 6.0 + pad.y()),
         NodeKind::Dots => {
             let rows = props.rows.unwrap_or(3).max(1);
@@ -256,18 +257,26 @@ fn layout_node(
                 );
             }
             LayoutMode::Stack => {
-                for (child, child_size, _) in &entries {
-                    let cx = match props.align.unwrap_or_default() {
-                        Align::Start => content.x,
-                        Align::Center => content.x + (content.w - child_size.w).max(0.0) * 0.5,
-                        Align::End => content.x + (content.w - child_size.w).max(0.0),
+                for (child, child_size, cprops) in &entries {
+                    let mut sz = *child_size;
+                    let a = cprops.align_self.unwrap_or_else(|| props.align.unwrap_or_default());
+                    if matches!(a, Align::Stretch) {
+                        sz.w = content.w;
+                    }
+                    if let Some(hf) = cprops.height_fraction {
+                        sz.h = (content.h * hf.clamp(0.0, 1.0)).max(0.0);
+                    }
+                    let cx = match a {
+                        Align::Start | Align::Stretch => content.x,
+                        Align::Center => content.x + (content.w - sz.w).max(0.0) * 0.5,
+                        Align::End => content.x + (content.w - sz.w).max(0.0),
                     };
                     let cy = match props.justify.unwrap_or_default() {
                         Justify::Start | Justify::SpaceBetween => content.y,
-                        Justify::Center => content.y + (content.h - child_size.h).max(0.0) * 0.5,
-                        Justify::End => content.y + (content.h - child_size.h).max(0.0),
+                        Justify::Center => content.y + (content.h - sz.h).max(0.0) * 0.5,
+                        Justify::End => content.y + (content.h - sz.h).max(0.0),
                     };
-                    children.push(layout_node(child, cx, cy, *child_size, theme, assets, text));
+                    children.push(layout_node(child, cx, cy, sz, theme, assets, text));
                 }
             }
         }
@@ -332,7 +341,7 @@ fn layout_row(
             for i in 0..n {
                 let sz = sizes[i];
                 let cy = match align {
-                    Align::Start => content.y,
+                    Align::Start | Align::Stretch => content.y,
                     Align::Center => content.y + (content.h - sz.h).max(0.0) * 0.5,
                     Align::End => content.y + (content.h - sz.h).max(0.0),
                 };
@@ -377,10 +386,17 @@ fn layout_row(
             (content.x, extra)
         }
     };
-    for (i, (child, _, _)) in entries.iter().enumerate() {
-        let sz = sizes[i];
-        let cy = match align {
-            Align::Start => content.y,
+    for (i, (child, _, cprops)) in entries.iter().enumerate() {
+        let mut sz = sizes[i];
+        let a = cprops.align_self.unwrap_or(align);
+        if let Some(hf) = cprops.height_fraction {
+            sz.h = (content.h * hf.clamp(0.0, 1.0)).max(0.0);
+        }
+        if matches!(a, Align::Stretch) {
+            sz.h = content.h;
+        }
+        let cy = match a {
+            Align::Start | Align::Stretch => content.y,
             Align::Center => content.y + (content.h - sz.h).max(0.0) * 0.5,
             Align::End => content.y + (content.h - sz.h).max(0.0),
         };
@@ -437,10 +453,14 @@ fn layout_column(
             (content.y, extra)
         }
     };
-    for (i, (child, _, _)) in entries.iter().enumerate() {
-        let sz = sizes[i];
-        let cx = match align {
-            Align::Start => content.x,
+    for (i, (child, _, cprops)) in entries.iter().enumerate() {
+        let mut sz = sizes[i];
+        let a = cprops.align_self.unwrap_or(align);
+        if matches!(a, Align::Stretch) {
+            sz.w = content.w;
+        }
+        let cx = match a {
+            Align::Start | Align::Stretch => content.x,
             Align::Center => content.x + (content.w - sz.w).max(0.0) * 0.5,
             Align::End => content.x + (content.w - sz.w).max(0.0),
         };
@@ -497,11 +517,11 @@ fn hit_node(node: &LayoutNode, x: f32, y: f32) -> Option<Hit> {
             return Some(hit);
         }
     }
-    if let Some(action) = node.action.as_deref() {
+    if let Some(action) = node.action.as_ref() {
         if contains(node.rect, x, y) {
             return Some(Hit {
                 id: node.id.clone(),
-                action: action.to_string(),
+                action: action.clone(),
             });
         }
     }

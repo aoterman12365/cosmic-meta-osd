@@ -126,7 +126,7 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
                 if is_osd {
                     state.configured = true;
                     state.redraw_pending = true;
-                    state.next_anim_ms = 0;
+                    state.osd_tick_at = 0;
                 } else if is_hot {
                     state.hot_configured = true;
                     state.log("hot edge configured");
@@ -285,7 +285,6 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
             } => {
                 if state.pointer_target == PointerTarget::Osd {
                     state.pointer_pos = (surface_x as f32, surface_y as f32);
-                    state.update_pointer_hover();
                 }
             }
             wl_pointer::Event::Button {

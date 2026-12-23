@@ -1,5 +1,5 @@
 use image::{Rgba, RgbaImage};
-use meta_ui::{NodeKind, Size, Theme, UiRuntime, UiSpec};
+use meta_ui::{Action, NodeKind, Size, Theme, UiRuntime, UiSpec};
 use osd_core::Canvas;
 use std::fs;
 use std::path::PathBuf;
@@ -184,10 +184,10 @@ fn hit_test_prefers_child_action_then_parent_action() {
     let mut rt = UiRuntime::new(theme);
     let tree = rt.layout(&spec, Size::default());
     let hit = tree.hit_test(15.0, 15.0).unwrap();
-    assert_eq!(hit.action, "child");
+    assert_eq!(hit.action, Action::Id("child".into()));
     assert_eq!(hit.id.as_deref(), Some("child"));
     let hit = tree.hit_test(60.0, 25.0).unwrap();
-    assert_eq!(hit.action, "root");
+    assert_eq!(hit.action, Action::Id("root".into()));
     assert!(tree.hit_test(200.0, 200.0).is_none());
 }
 
@@ -451,4 +451,76 @@ fn centered_anchor_makes_row_symmetric() {
     assert!((left.x - 10.0).abs() < 0.01, "left.x={}", left.x);
     assert!((right.x - 80.0).abs() < 0.01, "right.x={}", right.x);
     assert!((left.x + left.w - (mid.x - 10.0)).abs() < 0.01);
+}
+
+#[test]
+fn ipc_action_roundtrips_through_hit_test() {
+    let theme = Theme::parse("{}", PathBuf::new()).unwrap();
+    let spec = UiSpec::parse(
+        r##"{
+            "version": 1,
+            "root": {
+                "type": "Stack",
+                "width": 30,
+                "height": 20,
+                "action": {
+                    "socket": "workspaces.sock",
+                    "payload": { "action": "refresh" }
+                }
+            }
+        }"##,
+    )
+    .unwrap();
+    let mut rt = UiRuntime::new(theme);
+    let tree = rt.layout(&spec, Size::default());
+    let hit = tree.hit_test(5.0, 5.0).unwrap();
+    match hit.action {
+        Action::Ipc(ipc) => {
+            assert_eq!(ipc.socket.as_deref(), Some("workspaces.sock"));
+            assert_eq!(ipc.payload.unwrap()["action"], "refresh");
+        }
+        other => panic!("unexpected action: {other:?}"),
+    }
+}
+
+#[test]
+fn stretch_and_height_fraction_layout() {
+    let theme = Theme::parse("{}", PathBuf::new()).unwrap();
+    let spec = UiSpec::parse(
+        r##"{
+            "version": 1,
+            "root": {
+                "type": "Row",
+                "width": 100,
+                "height": 40,
+                "align": "center",
+                "children": [
+                    {
+                        "type": "Stack",
+                        "width": 10,
+                        "height_fraction": 0.5,
+                        "children": [{
+                            "type": "Rectangle",
+                            "width": 2,
+                            "height_fraction": 1.0
+                        }]
+                    },
+                    {
+                        "type": "Rectangle",
+                        "width": 20,
+                        "align_self": "stretch"
+                    }
+                ]
+            }
+        }"##,
+    )
+    .unwrap();
+    let mut rt = UiRuntime::new(theme);
+    let tree = rt.layout(&spec, Size::default());
+    let sep = &tree.root.children[0];
+    let stretched = &tree.root.children[1];
+    assert!((sep.rect.h - 20.0).abs() < 0.01, "sep.h={}", sep.rect.h);
+    assert!((sep.rect.y - 10.0).abs() < 0.01, "sep.y={}", sep.rect.y);
+    assert!((sep.children[0].rect.h - 20.0).abs() < 0.01);
+    assert!((stretched.rect.h - 40.0).abs() < 0.01, "stretched.h={}", stretched.rect.h);
 }

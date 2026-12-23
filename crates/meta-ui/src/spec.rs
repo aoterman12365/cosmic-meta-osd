@@ -84,6 +84,7 @@ pub enum Align {
     Start,
     Center,
     End,
+    Stretch,
 }
 
 impl Default for Align {
@@ -135,6 +136,20 @@ impl Default for TextVAlign {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct BackgroundGradient {
+    #[serde(default)]
+    pub angle: f32,
+    pub start: String,
+    pub end: String,
+    #[serde(default = "default_gradient_opacity")]
+    pub opacity: f32,
+}
+
+fn default_gradient_opacity() -> f32 {
+    1.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fit {
@@ -174,6 +189,7 @@ pub enum NodeKind {
     Rectangle,
     Bar,
     Dots,
+    Clock,
     Spacer,
 }
 
@@ -202,6 +218,7 @@ impl<'de> Deserialize<'de> for NodeKind {
             "rectangle" | "rect" => Ok(NodeKind::Rectangle),
             "bar" => Ok(NodeKind::Bar),
             "dots" => Ok(NodeKind::Dots),
+            "clock" => Ok(NodeKind::Clock),
             "spacer" => Ok(NodeKind::Spacer),
             other => Err(de::Error::custom(format!(
                 "unknown ui node type: {other}"
@@ -227,6 +244,7 @@ pub struct StyleProps {
 
     pub skin: Option<String>,
     pub background: Option<String>,
+    pub background_gradient: Option<BackgroundGradient>,
     pub radius: Option<f32>,
     pub border_width: Option<f32>,
     pub border_color: Option<String>,
@@ -251,6 +269,16 @@ pub struct StyleProps {
     pub center_symmetric: Option<bool>,
     /// Child marker used with `center_symmetric`.
     pub anchor_center: Option<bool>,
+    /// Override the parent's cross-axis alignment for this child.
+    pub align_self: Option<Align>,
+    /// Fraction of the parent's content height (used by separators/stretchers).
+    pub height_fraction: Option<f32>,
+
+    /// Accent color for primitives with a secondary color (clock second hand).
+    pub accent_color: Option<String>,
+    pub show_ticks: Option<bool>,
+    pub show_hands: Option<bool>,
+    pub show_second_hand: Option<bool>,
 }
 
 impl StyleProps {
@@ -278,6 +306,7 @@ impl StyleProps {
             opacity,
             skin,
             background,
+            background_gradient,
             radius,
             border_width,
             border_color,
@@ -295,8 +324,33 @@ impl StyleProps {
             slots,
             center_symmetric,
             anchor_center,
+            align_self,
+            height_fraction,
+            accent_color,
+            show_ticks,
+            show_hands,
+            show_second_hand,
         );
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Action {
+    Id(String),
+    Ipc(IpcAction),
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct IpcAction {
+    #[serde(default)]
+    pub hide_osd: bool,
+    #[serde(default)]
+    pub socket: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub payload: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -305,7 +359,7 @@ pub struct Node {
     pub kind: NodeKind,
     pub id: Option<String>,
     pub style: Option<String>,
-    pub action: Option<String>,
+    pub action: Option<Action>,
     pub state: Option<String>,
     pub text: Option<String>,
     pub src: Option<String>,

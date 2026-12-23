@@ -1,10 +1,8 @@
-use meta_ui::{LayoutTree, Size as UiSize, Theme, UiRuntime, UiSpec};
+use meta_ui::{Action, LayoutTree, Size as UiSize, Theme, UiRuntime, UiSpec};
 use osd_core::config::{load_config, BarAnchorX, OsdAnchor};
 use osd_core::render::{Canvas, RENDER_SCALE};
 use osd_core::{
-    monotonic_ms, parse_click_action, read_file_limited, widget_config, IconStore,
-    OsdConfig, RuntimePaths, RuntimeState, TextEngine, Widget, WidgetAction, WidgetRegistry,
-    STATE_STALE_MS,
+    monotonic_ms, read_file_limited, OsdConfig, RuntimePaths, RuntimeState, STATE_STALE_MS,
 };
 use serde::Deserialize;
 use std::ffi::CString;
@@ -15,7 +13,6 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tiny_skia::{IntSize, Pixmap};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{
     wl_compositor, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface,
@@ -29,7 +26,6 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_l
 const OSD_NAMESPACE: &str = "meta-shell";
 
 mod wayland;
-mod osd_layout;
 use wayland::{BarHotspot, BarIslandSurface, PointerTarget, ShmBuffer};
 
 fn main() {
@@ -136,9 +132,13 @@ fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, _amplitude: f32) -> R
 }
 
 
-use osd_layout::*;
 
-fn send_click_socket(runtime_dir: &Path, socket: &str, message: Option<&str>) -> Result<(), String> {
+fn send_action_socket(
+    runtime_dir: &Path,
+    socket: &str,
+    message: Option<&str>,
+    payload: Option<&serde_json::Value>,
+) -> Result<(), String> {
     let expanded = if let Ok(rt) = std::env::var("XDG_RUNTIME_DIR") {
         socket.replace("$XDG_RUNTIME_DIR", &rt)
     } else {
@@ -156,7 +156,13 @@ fn send_click_socket(runtime_dir: &Path, socket: &str, message: Option<&str>) ->
     let mut stream = UnixStream::connect(&path)
         .map_err(|e| format!("connect {}: {e}", path.display()))?;
     let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
-    if let Some(msg) = message {
+    if let Some(p) = payload {
+        let mut line = p.to_string();
+        line.push('\n');
+        stream
+            .write_all(line.as_bytes())
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
+    } else if let Some(msg) = message {
         if !msg.is_empty() {
             stream
                 .write_all(msg.as_bytes())
@@ -203,20 +209,27 @@ struct BarUiFile {
     islands: BarIslands,
 }
 
+#[derive(Deserialize)]
+struct OsdUiFile {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    spec: Option<UiSpec>,
+}
+
 struct App {
     paths: RuntimePaths,
     verbose: bool,
     cfg: OsdConfig,
-    registry: WidgetRegistry,
-    widgets: Vec<Box<dyn Widget>>,
-    text: TextEngine,
-    icons: IconStore,
     state: RuntimeState,
     state_loaded: bool,
     last_config_stat: Option<ConfigStat>,
     config_check_at: i64,
     visible: bool,
-    next_anim_ms: i64,
+    osd_spec: Option<UiSpec>,
+    osd_layout: Option<LayoutTree>,
+    osd_ui_text: Option<String>,
+    osd_tick_at: i64,
     // Wayland
     conn: Connection,
     compositor: wl_compositor::WlCompositor,
@@ -230,11 +243,7 @@ struct App {
     closed: bool,
     buffers: Vec<ShmBuffer>,
     redraw_pending: bool,
-    base_pixmap: Option<Pixmap>,
-    frame_canvas: Option<Canvas>,
     argb_buf: Vec<u8>,
-    base_dirty: bool,
-    last_revisions: Vec<u64>,
     // interactivity / dock mode
     meta_visible: bool,
     meta_hide_at: Option<i64>,
@@ -256,8 +265,8 @@ struct App {
     hot_configured: bool,
     hot_closed: bool,
     hot_signature: String,
-    // floating bar (declarative meta-ui)
-    bar_runtime: UiRuntime,
+    // declarative meta-ui shared by bar and OSD
+    ui_runtime: UiRuntime,
     bar_specs: [Option<UiSpec>; osd_bar::SIDES],
     bar_layouts: [Option<LayoutTree>; osd_bar::SIDES],
     bar_ui_text: Option<String>,
@@ -272,7 +281,6 @@ struct App {
     output_mode_w: f32,
     output_scale: f32,
     pointer_on_bar_hot: bool,
-    last_layout: Option<Layout>,
     suppress_meta: bool,
     // inotify
     inotify_fd: RawFd,
@@ -306,7 +314,6 @@ impl App {
         }
         self.pointer_inside_osd = false;
         self.pointer_pos = (0.0, 0.0);
-        self.clear_pointer_hover();
     }
 
     fn bar_anchor_screen_x(&self) -> f32 {
@@ -469,80 +476,25 @@ impl App {
         })
     }
 
-    fn render_buffer(&mut self, qh: &QueueHandle<Self>, layout: &Layout, now_ms: i64) {
-        let revisions: Vec<u64> = self
-            .widgets
-            .iter_mut()
-            .map(|w| w.base_revision())
-            .collect();
-        if revisions != self.last_revisions {
-            self.base_dirty = true;
-            self.last_revisions = revisions;
-        }
-        let pw = (layout.total_w * RENDER_SCALE as f32).ceil().max(8.0) as u32;
-        let ph = (layout.total_h * RENDER_SCALE as f32).ceil().max(8.0) as u32;
-        let size_ok = self
-            .base_pixmap
-            .as_ref()
-            .map(|p| p.width() == pw && p.height() == ph)
-            .unwrap_or(false);
-        if self.base_dirty || !size_ok {
-            let Some(mut base) = Canvas::new(layout.total_w, layout.total_h) else {
-                return;
-            };
-            draw_osd_base(
-                &mut self.cfg,
-                &self.state,
-                &mut self.widgets,
-                &mut self.icons,
-                &mut self.text,
-                &mut base,
-                layout,
-                now_ms,
-            );
-            self.base_pixmap = Some(base.pixmap);
-            self.base_dirty = false;
-        }
-        let base = match self.base_pixmap.as_ref() {
-            Some(b) => b,
-            None => return,
+    fn render_osd(&mut self, qh: &QueueHandle<Self>) {
+        let Some(tree) = self.osd_layout.clone() else {
+            return;
         };
-        let mut canvas = match self.frame_canvas.take() {
-            Some(mut c) if c.pixmap.width() == pw && c.pixmap.height() == ph => {
-                c.pixmap.data_mut().copy_from_slice(base.data());
-                c
-            }
-            _ => {
-                let Some(base_size) = IntSize::from_wh(pw, ph) else {
-                    return;
-                };
-                let Some(pixmap) = Pixmap::from_vec(base.data().to_vec(), base_size) else {
-                    return;
-                };
-                Canvas {
-                    pixmap,
-                    scale: RENDER_SCALE as f32,
-                }
-            }
+        let w = self.req_w.max(8) as f32;
+        let h = self.req_h.max(8) as f32;
+        let Some(mut canvas) = Canvas::new(w, h) else {
+            return;
         };
-        draw_osd_overlay(
-            &mut self.cfg,
-            &self.state,
-            &mut self.widgets,
-            &mut self.icons,
-            &mut self.text,
-            &mut canvas,
-            layout,
-            now_ms,
-        );
+        let vb = tree.visual_bounds;
+        let origin = (-vb.x, -vb.y);
+        self.ui_runtime
+            .render_layout(&tree, &mut canvas, origin, 1.0);
         let pw = canvas.pixmap.width();
         let ph = canvas.pixmap.height();
         let stride = pw * 4;
         let size = (stride * ph) as usize;
         canvas.to_argb8888(&mut self.argb_buf);
-        self.frame_canvas = Some(canvas);
-        let pixels = &self.argb_buf;
-        if pixels.len() != size {
+        if self.argb_buf.len() != size {
             return;
         }
         let Some(shm_buf) = self.make_shm_buffer(qh, pw, ph, &self.argb_buf) else {
@@ -556,7 +508,6 @@ impl App {
             surface.commit();
             let _ = self.conn.flush();
         }
-        let _ = (self.req_w, self.req_h, self.configured);
     }
 
     fn reload_state_file(&mut self) -> bool {
@@ -565,23 +516,15 @@ impl App {
             None => {
                 if self.state_loaded {
                     self.state_loaded = false;
-                    let system = self.state.system.clone();
-                    let tray = self.state.tray.clone();
                     self.state = RuntimeState::default();
-                    self.state.system = system;
-                    self.state.tray = tray;
                     return true;
                 }
                 return false;
             }
         };
-        let Some(mut new_state) = osd_core::parse_state(&text) else {
+        let Some(new_state) = osd_core::parse_state(&text) else {
             return false;
         };
-        // state.json and system.json are separate files; preserve the current
-        // system snapshot when refreshing workspace/meta state.
-        new_state.system = self.state.system.clone();
-        new_state.tray = self.state.tray.clone();
         let changed = !self.state_loaded
             || self.state.meta_held != new_state.meta_held
             || self.state.fullscreen != new_state.fullscreen
@@ -589,64 +532,7 @@ impl App {
         self.state = new_state;
         self.state_loaded = true;
         if changed {
-            self.base_dirty = true;
             self.bar_dirty = true;
-        }
-        changed
-    }
-
-    fn reload_system_file(&mut self) -> bool {
-        let Some(text) = read_file_limited(&self.paths.system_path, 8 * 1024 * 1024) else {
-            if self.state.system.parsed {
-                self.state.system = osd_core::SystemInfo::default();
-                self.base_dirty = true;
-                self.bar_dirty = true;
-                return true;
-            }
-            return false;
-        };
-        let Some(info) = osd_core::parse_system(&text) else {
-            return false;
-        };
-        if self.state.system != info {
-            self.state.system = info;
-            self.base_dirty = true;
-            self.bar_dirty = true;
-            return true;
-        }
-        false
-    }
-
-    fn reload_tray_file(&mut self) -> bool {
-        let path = self.paths.runtime_dir.join("tray.json");
-        let Some(text) = read_file_limited(&path, 4 * 1024 * 1024) else {
-            if self.state.tray.parsed {
-                self.state.tray = osd_core::TrayInfo::default();
-                self.base_dirty = true;
-                return true;
-            }
-            return false;
-        };
-        let Some(info) = osd_core::parse_tray(&text) else {
-            return false;
-        };
-        if self.state.tray != info {
-            self.state.tray = info;
-            self.base_dirty = true;
-            return true;
-        }
-        false
-    }
-
-    fn reload_icons_file(&mut self) -> bool {
-        let Some(text) = read_file_limited(&self.paths.icons_path, 8 * 1024 * 1024) else {
-            self.icons.clear();
-            self.base_dirty = true;
-            return true;
-        };
-        let changed = self.icons.apply_icons_json(&text);
-        if changed {
-            self.base_dirty = true;
         }
         changed
     }
@@ -681,6 +567,33 @@ impl App {
         true
     }
 
+    fn reload_osd_ui_file(&mut self) -> bool {
+        let path = self.paths.runtime_dir.join("osd-ui.json");
+        let text = read_file_limited(&path, 4 * 1024 * 1024);
+        if text == self.osd_ui_text {
+            return false;
+        }
+        self.osd_ui_text = text.clone();
+        let spec = match text {
+            Some(text) => match serde_json::from_str::<OsdUiFile>(&text) {
+                Ok(file) if file.version == 1 => file.spec,
+                Ok(_) => {
+                    self.log("osd-ui.json: unsupported version");
+                    None
+                }
+                Err(e) => {
+                    self.log(&format!("osd-ui.json: parse failed: {e}"));
+                    None
+                }
+            },
+            None => None,
+        };
+        self.osd_spec = spec;
+        self.osd_layout = None;
+        self.redraw_pending = true;
+        true
+    }
+
     fn reload_theme_if_changed(&mut self, force: bool) -> bool {
         let st = config_stat(&self.theme_path);
         if !force && st == self.theme_stat {
@@ -689,8 +602,10 @@ impl App {
         self.theme_stat = st;
         match Theme::load(&self.theme_path) {
             Ok(theme) => {
-                self.bar_runtime = UiRuntime::new(theme);
+                self.ui_runtime = UiRuntime::new(theme);
                 self.bar_dirty = true;
+                self.osd_layout = None;
+                self.redraw_pending = true;
                 self.log(&format!("theme loaded: {}", self.theme_path.display()));
                 true
             }
@@ -709,26 +624,14 @@ impl App {
             return false;
         }
         self.last_config_stat = st;
-        let new_cfg = load_config(&self.paths.config_path);
-        let layout_changed = new_cfg.layout != self.cfg.layout;
-        self.cfg = new_cfg;
-        if layout_changed {
-            self.widgets = self.registry.build(&self.cfg);
-            let visible = self.visible;
-            for w in self.widgets.iter_mut() {
-                w.set_visible(visible);
-            }
-        } else {
-            self.registry.reconfigure(&mut self.widgets, &self.cfg);
-        }
+        self.cfg = load_config(&self.paths.config_path);
         self.destroy_bar_surfaces();
         self.bar_dirty = true;
         self.log(&format!(
-            "config reloaded: layout={:?} scale={:.2} bar={}",
-            self.cfg.layout, self.cfg.ui_scale, self.cfg.bar.enabled
+            "config reloaded: scale={:.2} bar={}",
+            self.cfg.ui_scale, self.cfg.bar.enabled
         ));
         self.redraw_pending = true;
-        self.base_dirty = true;
         true
     }
 
@@ -746,93 +649,39 @@ impl App {
         self.send_control_to("workspaces.sock", &payload);
     }
 
-    fn update_pointer_hover(&mut self) {
-        let (x, y) = self.pointer_pos;
-        let mut changed = false;
-        for w in self.widgets.iter_mut() {
-            if w.pointer_move(x, y) {
-                changed = true;
-            }
-        }
-        if changed {
-            self.base_dirty = true;
-            self.redraw_pending = true;
-        }
-    }
-
-    fn clear_pointer_hover(&mut self) {
-        let mut changed = false;
-        for w in self.widgets.iter_mut() {
-            if w.pointer_leave() {
-                changed = true;
-            }
-        }
-        if changed {
-            self.base_dirty = true;
-            self.redraw_pending = true;
-        }
-    }
-
     fn handle_osd_click(&mut self) {
         let (x, y) = self.pointer_pos;
-        let mut action = None;
-        for w in self.widgets.iter_mut() {
-            if let Some(a) = w.click(x, y) {
-                action = Some(a);
-                break;
-            }
-        }
-        if action.is_none() {
-            if let Some(layout) = self.last_layout.clone() {
-                for p in &layout.placements {
-                    if self.widgets.get(p.index).map(|w| w.handles_own_click()).unwrap_or(false) {
-                        continue;
-                    }
-                    let r = p.rect;
-                    if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h {
-                        if let Some(entry) = self.cfg.layout.get(p.index) {
-                            if let Some(wcfg) = widget_config(&self.cfg, entry) {
-                                if let Some(act) = parse_click_action(wcfg) {
-                                    action = Some(WidgetAction::Click(act));
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let hit = self.osd_layout.as_ref().and_then(|tree| {
+            let vb = tree.visual_bounds;
+            tree.hit_test(x + vb.x, y + vb.y)
+                .map(|h| (h.id, h.action))
+        });
+        let Some((id, action)) = hit else {
+            return;
+        };
         match action {
-            Some(WidgetAction::ActivateWorkspace { id, name }) => {
-                self.send_control(serde_json::json!({
-                    "action": "activate_workspace",
-                    "id": id,
-                    "name": name,
-                }));
-                self.log(&format!("click: activate workspace id={id} name={name}"));
+            Action::Id(action) => {
+                self.log(&format!("click: id={:?} action={action}", id));
             }
-            Some(WidgetAction::FocusWindow { id }) => {
-                self.send_control(serde_json::json!({
-                    "action": "focus_window",
-                    "id": id,
-                }));
-                self.log(&format!("click: focus window id={id}"));
-            }
-            Some(WidgetAction::Click(act)) => {
+            Action::Ipc(ipc) => {
                 self.log(&format!(
-                    "click: custom action hide_osd={} socket={:?}",
-                    act.hide_osd, act.socket
+                    "click: id={:?} hide_osd={} socket={:?}",
+                    id, ipc.hide_osd, ipc.socket
                 ));
-                if act.hide_osd {
+                if ipc.hide_osd {
                     self.force_hide_osd(monotonic_ms());
                 }
-                if let Some(sock) = act.socket.as_deref() {
-                    if let Err(e) = send_click_socket(&self.paths.runtime_dir, sock, act.message.as_deref()) {
+                if let Some(sock) = ipc.socket.as_deref() {
+                    if let Err(e) = send_action_socket(
+                        &self.paths.runtime_dir,
+                        sock,
+                        ipc.message.as_deref(),
+                        ipc.payload.as_ref(),
+                    ) {
                         self.log(&format!("click: socket {sock} failed: {e}"));
                     }
                 }
             }
-            None => {}
         }
     }
 
@@ -850,7 +699,6 @@ impl App {
         self.pointer_inside_osd = true;
         self.pointer_pos = (x, y);
         self.hide_at = None;
-        self.update_pointer_hover();
     }
 
     fn on_osd_leave(&mut self) {
@@ -864,7 +712,6 @@ impl App {
                 PointerTarget::None
             };
         }
-        self.clear_pointer_hover();
         if !self.meta_visible && self.hot_shown && self.hide_at.is_none() {
             let delay = self.cfg.hot_edge.hide_delay_ms.max(100);
             self.hide_at = Some(monotonic_ms() + delay);
@@ -1147,7 +994,7 @@ impl App {
         for side in 0..osd_bar::SIDES {
             self.bar_layouts[side] = specs[side]
                 .as_ref()
-                .map(|spec| self.bar_runtime.layout(spec, UiSize::default()));
+                .map(|spec| self.ui_runtime.layout(spec, UiSize::default()));
         }
         let has_any = self.bar_layouts.iter().any(|l| {
             l.as_ref()
@@ -1239,7 +1086,7 @@ impl App {
         let Some(mut canvas) = Canvas::new(surf_w as f32, surf_h as f32) else {
             return;
         };
-        self.bar_runtime
+        self.ui_runtime
             .render_layout(&tree, &mut canvas, origin, 1.0);
         let pw = canvas.pixmap.width();
         let ph = canvas.pixmap.height();
@@ -1411,37 +1258,35 @@ impl App {
             return false;
         }
         self.visible = want;
-        for w in self.widgets.iter_mut() {
-            w.set_visible(want);
-        }
         if !want {
             self.destroy_surface();
             let _ = self.conn.flush();
         } else {
-            self.next_anim_ms = 0;
-            for w in self.widgets.iter_mut() {
-                w.tick(now_ms);
-            }
+            self.osd_tick_at = 0;
             self.redraw_pending = true;
-            self.base_dirty = true;
         }
         true
     }
 
-    fn render_if_visible(&mut self, qh: &QueueHandle<Self>, now_ms: i64) {
+    fn render_if_visible(&mut self, qh: &QueueHandle<Self>, _now_ms: i64) {
         if !self.visible {
             return;
         }
-        let Some(layout) =
-            compute_layout(&mut self.cfg, &self.state, &mut self.widgets, &mut self.text, now_ms)
-        else {
-            self.last_layout = None;
+        let Some(spec) = self.osd_spec.clone() else {
+            self.osd_layout = None;
             self.destroy_surface();
             return;
         };
-        self.last_layout = Some(layout.clone());
-        let w = layout.total_w.max(8.0).ceil() as u32;
-        let h = layout.total_h.max(8.0).ceil() as u32;
+        let tree = self.ui_runtime.layout(&spec, UiSize::default());
+        let vb = tree.visual_bounds;
+        if tree.root.rect.w <= 0.0 || tree.root.rect.h <= 0.0 || vb.w <= 0.0 || vb.h <= 0.0 {
+            self.osd_layout = None;
+            self.destroy_surface();
+            return;
+        }
+        let w = vb.w.ceil().max(8.0) as u32;
+        let h = vb.h.ceil().max(8.0) as u32;
+        self.osd_layout = Some(tree);
         if self.closed {
             self.destroy_surface();
         }
@@ -1452,7 +1297,7 @@ impl App {
         if !self.configured {
             return;
         }
-        self.render_buffer(qh, &layout, now_ms);
+        self.render_osd(qh);
     }
 
     fn setup_watch(&mut self) {
@@ -1475,10 +1320,8 @@ impl App {
             if wd >= 0 {
                 self.watch_wd = wd;
                 self.reload_state_file();
-                self.reload_icons_file();
-                self.reload_system_file();
-                self.reload_tray_file();
                 self.reload_bar_ui_file();
+                self.reload_osd_ui_file();
             }
         }
     }
@@ -1510,10 +1353,8 @@ impl App {
                 off += rec_len;
                 if ev.mask & libc::IN_Q_OVERFLOW != 0 {
                     changed |= self.reload_state_file();
-                    changed |= self.reload_icons_file();
-                    changed |= self.reload_system_file();
-                    changed |= self.reload_tray_file();
                     changed |= self.reload_bar_ui_file();
+                    changed |= self.reload_osd_ui_file();
                     continue;
                 }
                 if ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
@@ -1532,14 +1373,10 @@ impl App {
                 let name = String::from_utf8_lossy(name_bytes);
                 if name == "state.json" {
                     changed |= self.reload_state_file();
-                } else if name == "icons.json" {
-                    changed |= self.reload_icons_file();
-                } else if name == "system.json" {
-                    changed |= self.reload_system_file();
-                } else if name == "tray.json" {
-                    changed |= self.reload_tray_file();
                 } else if name == "bar-ui.json" {
                     changed |= self.reload_bar_ui_file();
+                } else if name == "osd-ui.json" {
+                    changed |= self.reload_osd_ui_file();
                 }
             }
         }
@@ -1548,6 +1385,46 @@ impl App {
 
 }
 
+
+fn run_preview(paths: &RuntimePaths, out: &str, verbose: bool) -> Result<(), String> {
+    let path = paths.runtime_dir.join("osd-ui.json");
+    let text = read_file_limited(&path, 4 * 1024 * 1024)
+        .ok_or_else(|| format!("cannot read {}", path.display()))?;
+    let file: OsdUiFile =
+        serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?;
+    let spec = file
+        .spec
+        .ok_or_else(|| "osd-ui.json has no visible OSD spec".to_string())?;
+    let theme_path = paths
+        .config_path
+        .parent()
+        .map(|p| p.join("theme.json"))
+        .unwrap_or_else(|| PathBuf::from("theme.json"));
+    let theme = Theme::load(&theme_path).unwrap_or_else(|_| {
+        let base = theme_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
+        Theme::parse("{}", base).unwrap_or_default()
+    });
+    let mut runtime = UiRuntime::new(theme);
+    let tree = runtime.layout(&spec, UiSize::default());
+    let vb = tree.visual_bounds;
+    let w = vb.w.max(8.0);
+    let h = vb.h.max(8.0);
+    let mut canvas = Canvas::new(w, h).ok_or_else(|| "cannot allocate canvas".to_string())?;
+    runtime.render_layout(&tree, &mut canvas, (-vb.x, -vb.y), 1.0);
+    let pw = canvas.pixmap.width();
+    let ph = canvas.pixmap.height();
+    let raw = canvas.pixmap.take_demultiplied();
+    let img = image::RgbaImage::from_raw(pw, ph, raw)
+        .ok_or_else(|| "image buffer failed".to_string())?;
+    img.save(out).map_err(|e| format!("save {out}: {e}"))?;
+    if verbose {
+        eprintln!("meta-shell: preview written to {out}");
+    }
+    Ok(())
+}
 
 fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("connect wayland: {e}"))?;
@@ -1574,8 +1451,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     };
 
     let cfg = load_config(&paths.config_path);
-    let registry = build_registry();
-    let widgets = registry.build(&cfg);
     let inotify_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
     let theme_path = paths
         .config_path
@@ -1589,21 +1464,20 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             .unwrap_or_default();
         Theme::parse("{}", base).unwrap_or_default()
     });
-    let bar_runtime = UiRuntime::new(theme);
+    let ui_runtime = UiRuntime::new(theme);
     let mut app = App {
         paths: paths.clone(),
         verbose,
         cfg,
-        registry,
-        widgets,
-        text: TextEngine::new(),
-        icons: IconStore::new(),
         state: RuntimeState::default(),
         state_loaded: false,
         last_config_stat: None,
         config_check_at: 0,
         visible: false,
-        next_anim_ms: 0,
+        osd_spec: None,
+        osd_layout: None,
+        osd_ui_text: None,
+        osd_tick_at: 0,
         conn,
         compositor,
         shm,
@@ -1616,11 +1490,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         closed: false,
         buffers: Vec::new(),
         redraw_pending: true,
-        base_pixmap: None,
-        frame_canvas: None,
         argb_buf: Vec::new(),
-        base_dirty: true,
-        last_revisions: Vec::new(),
         meta_visible: false,
         meta_hide_at: None,
         hot_shown: false,
@@ -1641,7 +1511,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         hot_configured: false,
         hot_closed: false,
         hot_signature: String::new(),
-        bar_runtime,
+        ui_runtime,
         bar_specs: [None, None, None],
         bar_layouts: [None, None, None],
         bar_ui_text: None,
@@ -1660,7 +1530,6 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         output_mode_w: 1920.0,
         output_scale: 1.0,
         pointer_on_bar_hot: false,
-        last_layout: None,
         suppress_meta: false,
         inotify_fd,
         watch_wd: -1,
@@ -1706,29 +1575,9 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             }
         }
         app.update_visibility(now);
-        if app.visible {
-            let interval = app
-                .widgets
-                .iter()
-                .filter_map(|w| w.animation_interval_ms())
-                .min()
-                .unwrap_or(250)
-                .max(20) as i64;
-            if now >= app.next_anim_ms {
-                let mut changed = false;
-                for w in app.widgets.iter_mut() {
-                    if w.tick(now) {
-                        changed = true;
-                    }
-                }
-                if changed {
-                    // A media/clock change may alter content; redraw.
-                    app.next_anim_ms = now + interval;
-                    app.render_if_visible(&qh, now);
-                } else {
-                    app.next_anim_ms = now + interval;
-                }
-            }
+        if app.visible && now >= app.osd_tick_at {
+            app.render_if_visible(&qh, now);
+            app.osd_tick_at = now + 1000;
         }
 
         if app.bar_dirty {
@@ -1758,8 +1607,8 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             1000
         };
         if app.visible {
-            let anim_in = app.next_anim_ms - now;
-            timeout = timeout.min(anim_in.clamp(20, 250));
+            let tick_in = app.osd_tick_at - now;
+            timeout = timeout.min(tick_in.clamp(20, 1000));
         }
         let cfg_in = app.config_check_at - now;
         timeout = timeout.min(cfg_in.clamp(0, 1000));

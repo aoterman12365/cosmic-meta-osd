@@ -109,6 +109,7 @@ fn draw_node(
         NodeKind::Image => draw_image(node, theme, assets, canvas, origin, alpha),
         NodeKind::Bar => draw_bar(node, theme, canvas, origin, alpha),
         NodeKind::Dots => draw_dots(node, theme, canvas, origin, alpha),
+        NodeKind::Clock => draw_clock(node, theme, canvas, origin, alpha),
         NodeKind::Spacer | NodeKind::Rectangle => {}
         kind if kind.is_container() => {}
         _ => {}
@@ -146,6 +147,32 @@ fn draw_background(
                 node.rect.h,
                 radius,
                 color,
+            );
+        }
+    }
+    if let Some(grad) = &node.props.background_gradient {
+        if let (Some(mut c0), Some(mut c1)) = (
+            theme.resolve_color(&grad.start),
+            theme.resolve_color(&grad.end),
+        ) {
+            c0.a = (c0.a * alpha).clamp(0.0, 1.0);
+            c1.a = (c1.a * alpha).clamp(0.0, 1.0);
+            let angle = grad.angle.to_radians();
+            let dx = angle.cos();
+            let dy = angle.sin();
+            let cx = origin.0 + node.rect.x + node.rect.w * 0.5;
+            let cy = origin.1 + node.rect.y + node.rect.h * 0.5;
+            let half = (dx.abs() * node.rect.w * 0.5 + dy.abs() * node.rect.h * 0.5).max(1.0);
+            canvas.fill_round_rect_gradient(
+                origin.0 + node.rect.x,
+                origin.1 + node.rect.y,
+                node.rect.w,
+                node.rect.h,
+                radius,
+                (cx - dx * half, cy - dy * half),
+                (cx + dx * half, cy + dy * half),
+                &[(0.0, c0), (1.0, c1)],
+                grad.opacity.clamp(0.0, 1.0),
             );
         }
     }
@@ -244,6 +271,7 @@ fn draw_image(
         origin,
         node.fit.unwrap_or(Fit::Contain),
         alpha,
+        node.props.radius.unwrap_or(0.0).max(0.0),
     );
 }
 
@@ -322,4 +350,120 @@ fn draw_dots(
             canvas.fill_circle(cx, cy, radius, color);
         }
     }
+}
+
+fn draw_clock(
+    node: &LayoutNode,
+    theme: &Theme,
+    canvas: &mut Canvas,
+    origin: (f32, f32),
+    alpha: f32,
+) {
+    let rect = content_rect(node, theme);
+    let d = rect.w.min(rect.h);
+    if d <= 2.0 {
+        return;
+    }
+    let r = d * 0.5;
+    let cx = origin.0 + rect.x + rect.w * 0.5;
+    let cy = origin.1 + rect.y + rect.h * 0.5;
+
+    let mut hand = node
+        .props
+        .color
+        .as_deref()
+        .and_then(|v| theme.resolve_color(v))
+        .unwrap_or_else(|| Rgba::new(1.0, 1.0, 1.0, 0.96));
+    hand.a = (hand.a * alpha).clamp(0.0, 1.0);
+    let mut tick = node
+        .props
+        .track_color
+        .as_deref()
+        .and_then(|v| theme.resolve_color(v))
+        .unwrap_or(Rgba {
+            a: hand.a * 0.80,
+            ..hand
+        });
+    tick.a = (tick.a * alpha).clamp(0.0, 1.0);
+    let mut second = node
+        .props
+        .accent_color
+        .as_deref()
+        .and_then(|v| theme.resolve_color(v))
+        .or_else(|| theme.resolve_color("#a1c0eb"))
+        .unwrap_or(Rgba::new(0.63, 0.75, 0.92, 1.0));
+    second.a = (second.a * alpha).clamp(0.0, 1.0);
+
+    if node.props.show_ticks.unwrap_or(true) {
+        for i in 0..12 {
+            let angle = i as f32 * std::f32::consts::PI / 6.0 - std::f32::consts::PI / 2.0;
+            let major = i % 3 == 0;
+            let r0 = r * if major { 0.74 } else { 0.81 };
+            let r1 = r * 0.90;
+            let x0 = cx + angle.cos() * r0;
+            let y0 = cy + angle.sin() * r0;
+            let x1 = cx + angle.cos() * r1;
+            let y1 = cy + angle.sin() * r1;
+            let width = (r * if major { 0.055 } else { 0.032 }).max(0.75);
+            canvas.draw_line(x0, y0, x1, y1, tick, width);
+        }
+    }
+    if !node.props.show_hands.unwrap_or(true) {
+        return;
+    }
+    let (h, m, s) = local_time_parts();
+    let hour_ang = ((h % 12.0) + m / 60.0 + s / 3600.0) / 12.0 * 2.0 * std::f32::consts::PI
+        - std::f32::consts::PI / 2.0;
+    let min_ang = (m + s / 60.0) / 60.0 * 2.0 * std::f32::consts::PI
+        - std::f32::consts::PI / 2.0;
+    let hour_len = r * 0.48;
+    let hour_tail = r * 0.12;
+    canvas.draw_line(
+        cx - hour_ang.cos() * hour_tail,
+        cy - hour_ang.sin() * hour_tail,
+        cx + hour_ang.cos() * hour_len,
+        cy + hour_ang.sin() * hour_len,
+        hand,
+        (r * 0.11).max(1.4),
+    );
+    let min_len = r * 0.72;
+    let min_tail = r * 0.14;
+    canvas.draw_line(
+        cx - min_ang.cos() * min_tail,
+        cy - min_ang.sin() * min_tail,
+        cx + min_ang.cos() * min_len,
+        cy + min_ang.sin() * min_len,
+        hand,
+        (r * 0.075).max(1.1),
+    );
+    if node.props.show_second_hand.unwrap_or(true) {
+        let sec_ang = s / 60.0 * 2.0 * std::f32::consts::PI - std::f32::consts::PI / 2.0;
+        let sec_len = r * 0.82;
+        let sec_tail = r * 0.18;
+        canvas.draw_line(
+            cx - sec_ang.cos() * sec_tail,
+            cy - sec_ang.sin() * sec_tail,
+            cx + sec_ang.cos() * sec_len,
+            cy + sec_ang.sin() * sec_len,
+            second,
+            (r * 0.032).max(0.8),
+        );
+    }
+    canvas.fill_circle(cx, cy, (r * 0.07).max(1.2), hand);
+    if node.props.show_second_hand.unwrap_or(true) {
+        canvas.fill_circle(cx, cy, (r * 0.035).max(0.7), second);
+    }
+}
+
+fn local_time_parts() -> (f32, f32, f32) {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if !ok {
+        return (0.0, 0.0, 0.0);
+    }
+    (tm.tm_hour as f32, tm.tm_min as f32, tm.tm_sec as f32)
 }

@@ -27,7 +27,9 @@ meta-shell-daemon（后端服务）
   ├── meta-shell-system      CPU / 内存 / 电池 / 温度 / 网络 / 音量 -> system.json
   ├── meta-shell-tray        StatusNotifierItem -> tray.json, tray/
   ├── meta-shell-bar         bar/widget 语义与 flags -> bar-ui.json（meta-ui spec）
-  └── meta-shell-topbars     顶部进度条 -> top-bars.json
+  ├── meta-shell-topbars     顶部进度条 -> top-bars.json
+  ├── meta-shell-media       MPRIS 元数据 + 封面路径/取色 -> media.json
+  └── meta-shell-osd         OSD widget 语义与布局 -> osd-ui.json（meta-ui spec）
 
 meta-shell（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
@@ -46,7 +48,7 @@ meta-shell（本仓库，Rust workspace）
 - 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
-- 顶栏和 OSD 共用同一个进程和 Wayland 连接。中心岛由 `bar-ui.json` 声明并由 `meta-ui` 按 `~/.config/meta-shell/theme.json` 的主题/皮肤渲染；关闭 bar 时不创建 surface。
+- 顶栏和 OSD 共用同一个进程和 Wayland 连接。中心岛（`bar-ui.json`）和 OSD（`osd-ui.json`）都由后端生成声明式 `meta-ui` spec，前端只负责 surface 宿主、显隐、输入命中测试和 IPC action 分发。OSD 迁移目前是静态版本：hover 高亮、过渡动画和 cava 可视化暂时停用，工作区点击仍通过 `workspaces.sock` 发送动作。
 
 ## ✨ 功能亮点
 

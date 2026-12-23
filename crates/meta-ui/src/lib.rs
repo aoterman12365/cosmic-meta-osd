@@ -15,7 +15,7 @@ pub use layout::{compute_layout, Hit, LayoutNode, LayoutTree};
 pub use osd_core::{Rect, Size};
 pub use render::UiRuntime;
 pub use spec::{
-    Align, Dim, Fit, Justify, LayoutMode, Node, NodeKind, StyleProps, TextAlign, TextVAlign,
-    UiSpec, UI_SPEC_VERSION,
+    Action, Align, BackgroundGradient, Dim, Fit, IpcAction, Justify, LayoutMode, Node, NodeKind,
+    StyleProps, TextAlign, TextVAlign, UiSpec, UI_SPEC_VERSION,
 };
 pub use theme::{Insets, ResolvedSkin, Skin, SkinState, Theme};
