@@ -298,8 +298,13 @@ impl BarModel {
                 let max_x = (0..n)
                     .map(|i| xpos[i] + entries[i].1.w)
                     .fold(f32::NEG_INFINITY, f32::max);
-                let pill_left = min_x - pad_x;
-                let pill_right = max_x + pad_x;
+                let mut pill_left = min_x - pad_x;
+                let mut pill_right = max_x + pad_x;
+                if cfg.bar.center_symmetric {
+                    let half = (-pill_left).max(pill_right).max(0.0);
+                    pill_left = -half;
+                    pill_right = half;
+                }
                 for (i, (id, sz)) in entries.iter().enumerate() {
                     rects.push((
                         id.clone(),
