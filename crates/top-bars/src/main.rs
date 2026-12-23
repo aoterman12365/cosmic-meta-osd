@@ -118,19 +118,26 @@ impl Bars {
             .items
             .into_iter()
             .filter(|it| it.enabled && it.length > 0.0 && it.width > 0.0)
-            .filter_map(|it| {
+            .map(|it| {
                 let metric = normalize_metric(&it.metric);
-                let value = metric_value(&data, metric)?;
                 let default_low = if matches!(metric, "cpu" | "memory" | "temperature") { 50.0 } else { 0.0 };
                 let default_high = if metric == "temperature" { 90.0 } else { 100.0 };
-                let progress = remap_progress(value, it.low.unwrap_or(default_low), it.high.unwrap_or(default_high));
+                let progress = metric_value(&data, metric)
+                    .map(|value| {
+                        remap_progress(
+                            value,
+                            it.low.unwrap_or(default_low),
+                            it.high.unwrap_or(default_high),
+                        )
+                    })
+                    .unwrap_or(0.0);
                 let color = parse_color(&it.color).unwrap_or(Rgba::new(1.0, 1.0, 1.0, 1.0));
-                Some(BarItem {
+                BarItem {
                     length: it.length.max(1.0),
                     width: it.width.max(1.0),
                     color,
                     progress,
-                })
+                }
             })
             .collect();
         if items.is_empty() {
@@ -237,7 +244,8 @@ impl App {
         let bars = Bars::parse(&config_text, data_text.as_deref());
         if bars.is_some() {
             self.bars = bars;
-            self.destroy_surface();
+            // Keep the existing layer surface when geometry is unchanged.
+            // Only the buffer content changes on data-system updates.
             self.redraw_pending = true;
         } else {
             self.bars = None;
