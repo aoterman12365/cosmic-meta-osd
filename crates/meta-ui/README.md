@@ -1,29 +1,86 @@
 # meta-ui
 
-`meta-ui` is a small declarative UI runtime for Wayland overlay tools.
-It turns a JSON component tree and a theme/skin description into pixels on an
-`osd_core::Canvas`. It intentionally does not implement QML, CSS, a scripting
-language, window management or text input.
+`meta-ui` is a small declarative UI runtime for Wayland overlay tools. It turns
+a static JSON template plus runtime data and a theme into an `osd_core::Canvas`.
+It intentionally does not implement QML, CSS, a scripting language, window
+management or text input.
 
-## Current primitives
+## Static template pipeline
 
-- Containers: `Row`, `Column`, `Stack`, `Panel`
-- Content: `Text`, `Image`, `Bar`, `Dots`, `Rectangle`, `Spacer`
+`examples/ui-source.json` is compiled to `examples/ui-template.json` with:
+
+```bash
+cargo run -p meta-ui --bin meta-ui-compile -- source.json template.json
+```
+
+Compilation expands `$ref` components once (with cycle detection), extracts
+per-surface `$bind` dependencies and preserves optional `surface` host metadata.
+`Template::surface_spec(name, &DataStore)` instantiates a surface at runtime.
+
+### Template operators
+
+- `$bind`: look up a dotted data path or scoped local
+- `$repeat`: `{ "source": ..., "as": "item", "limit": N }`; local alias in scope
+- `$if`: conditionally render a node, or `$if`/`then`/`else` expression
+- `$not`, `$nonempty`, `$eq`: generic boolean helpers
+- `$bits`: pack an array of boolean values into a `u64` mask (for `Dots`)
+- `$first_upper`: uppercase the first character of a string
+- `$format`: `{ "value", "available", "prefix", "suffix", "decimals", "fallback" }`
+- `$overflow_count`, `$overflow_text`: count/format items beyond a static limit
+- `$gradient`: `{ "colors", "base", "mix", "angle", "opacity" }`; only the
+  palette colors are dynamic, visual parameters are static
+
+Data dependencies for each surface are computed by the compiler and stored in
+the compiled template.
+
+### Hosted surface metadata
+
+A surface whose source is an object may declare how the host should place it:
+
+```json
+{
+  "surfaces": {
+    "extra": {
+      "surface": {
+        "namespace": "my-overlay",
+        "layer": "overlay",
+        "anchor": ["top"],
+        "margin": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+        "exclusive_zone": 0,
+        "input": "none"
+      },
+      "root": { "type": "Row", "children": [] }
+    }
+  }
+}
+```
+
+The compiler preserves this metadata; `Template::hosted_surface_names()` lists
+declared surfaces and `Template::surface_decl(name)` parses anchor, layer,
+margins, exclusive zone and input mode for the host.
+
+## Primitives
+
+- Containers: `Row`, `Column`, `Stack`, `Grid`, `Panel`
+- Content: `Text`, `Image`, `Rectangle`, `Bar`, `Dots`, `Clock`, `Levels`, `Spacer`
+- `Bar`: `value` plus optional `min` / `max`; progress is normalized by the runtime
+- `Dots`: `rows`, `columns`, `mask`, `dot_radius`, `dot_gap`, `color`
+- `Levels`: `values: [f32]`, `columns`, `spacing`, `min_fraction`, `color`
+- `Grid`: fixed `rows` with column-major placement and `spacing`
 - Styles: colors/tokens, font, padding, spacing, align/justify, grow, opacity,
-  radius, border, reserved text `slots`
+  radius, border, reserved text `slots`, `height_fraction`
 - Center-anchor layout: a `Row` with `center_symmetric: true` centers the child
-  marked `anchor_center` and makes the row symmetric around it
+  marked `anchor_center`
 - Skins: nine-slice PNG/JPEG backgrounds with `slice`, `content_insets`,
   `outsets`, `scale`, and per-state image/opacity overrides
-- Actions: a string `action` id per node, with `LayoutTree::hit_test`
-- Layout is handled by simple intrinsic Row/Column/Stack sizing for now. A
-  layout engine such as `taffy` can replace this layer without changing the
-  UI spec or renderer.
+- Actions: a string `action` id or an IPC object (`hide_osd`, `socket`,
+  `message`, `payload`) on nodes, resolved through `LayoutTree::hit_test`
 
-`%` dimensions are not supported yet. Numeric dimensions are logical pixels;
-string values such as `"12px"` and `"auto"` are also accepted.
+Any node can have `id`, `style`, `action`, `visible`, `opacity`, `state` and
+style overrides. `Panel` defaults to `Stack`; set `"layout": "row"` or
+`"layout": "column"` to change it.
 
-## UI spec
+## UI spec example
 
 ```json
 {
@@ -37,8 +94,8 @@ string values such as `"12px"` and `"auto"` are also accepted.
         "spacing": 10,
         "align": "center",
         "children": [
-          { "type": "Text", "text": "18:52", "style": "bar.clock" },
-          { "type": "Dots", "rows": 3, "mask": 2, "color": "flags" }
+          { "type": "Text", "text": { "$bind": "local.hm" }, "style": "bar.item" },
+          { "type": "Dots", "rows": 3, "mask": { "$bits": [{ "$bind": "system.flags.microphone" }] } }
         ]
       }
     ]
@@ -46,23 +103,13 @@ string values such as `"12px"` and `"auto"` are also accepted.
 }
 ```
 
-Any node can have `id`, `style`, `action`, `visible`, `opacity`, and style
-overrides. `Panel` defaults to `Stack` layout; set `"layout": "row"` or
-`"layout": "column"` to change it. `Row`/`Column`/`Stack` have fixed layout
-modes.
-
-For the center island, mark the clock text with `anchor_center: true` and set
-`center_symmetric: true` on the parent `Row`. A `Text` node with `slots: 5`
-reserves at least the width of five `"0"` digits while keeping the text
-centered in that slot.
-
 ## Theme and skins
 
 ```json
 {
   "colors": { "text": "rgba(255, 255, 255, 0.62)" },
   "styles": {
-    "bar.clock": {
+    "bar.item": {
       "color": "text",
       "font_size": 12,
       "font_weight": 600
@@ -72,33 +119,22 @@ centered in that slot.
     "island.center": {
       "image": "skin.png",
       "scale": 2,
-      "slice": { "left": 16, "right": 16, "top": 16, "bottom": 16 },
-      "content_insets": { "left": 14, "right": 14, "top": 8, "bottom": 8 },
-      "outsets": { "left": 4, "right": 4, "top": 4, "bottom": 4 }
+      "slice": { "left": 20, "right": 20, "top": 20, "bottom": 20 },
+      "content_insets": { "left": 8, "right": 8, "top": 2, "bottom": 2 },
+      "outsets": { "left": 6, "right": 6, "top": 6, "bottom": 6 }
     }
   }
 }
 ```
 
-- `scale`: image pixels per logical pixel (2 for 2x assets).
-- `slice`: nine-slice corner sizes in logical pixels.
-- `content_insets`: where children are placed inside the node's body rect.
-- `outsets`: transparent/shadow area outside the body rect. The body rect is
-  also the hit-test area; outsets never become clickable.
+- `scale`: image pixels per logical pixel (2 for 2x assets)
+- `slice`: nine-slice corner sizes in logical pixels
+- `content_insets`: where children are placed inside the node's body rect
+- `outsets`: area outside the body rect; outsets are not part of hit testing
+- `states`: per-state image/opacity overrides
 
 Relative assets resolve against the theme file directory plus optional
-`asset_root`. A skin state can override the image and opacity:
-
-```json
-{
-  "image": "pill.png",
-  "slice": { "left": 12, "right": 12, "top": 12, "bottom": 12 },
-  "states": {
-    "active": { "image": "pill-active.png" },
-    "hover": { "opacity": 0.85 }
-  }
-}
-```
+`asset_root`.
 
 ## Preview
 
@@ -111,12 +147,12 @@ cargo run -p meta-ui --example render -- \
 
 ## Host responsibilities
 
-`meta-ui` does not create Wayland surfaces. The host still owns:
+`meta-ui` does not create Wayland surfaces. The host owns:
 
-- layer-shell surfaces, anchors, margins and output scale
+- layer-shell surfaces, anchors, margins, output scale and input regions
 - `wl_shm` buffers and commit/damage
-- input regions and pointer events
-- translating pointer hits from `LayoutTree::hit_test` into backend actions
+- pointer events and translation of `LayoutTree::hit_test` into actions
+- applying declared hosted-surface metadata and lifecycle
 
 This keeps the runtime reusable for bars, OSDs, popups, HUDs and other simple
 overlay tools.

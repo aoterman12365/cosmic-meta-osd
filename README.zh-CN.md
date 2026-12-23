@@ -13,333 +13,152 @@
   <img src="docs/screenshot.png" alt="meta-shell 截图" width="880" />
 </p>
 
-> 纯 Rust、无 GTK / Web 运行时，原生 Wayland layer-shell + wl_shm 绘制；隐藏时几乎零 CPU，所有视觉项都可以热配置。
+一个面向支持 `wlr-layer-shell` 合成器的轻量 Rust Wayland 前端。同一个前端进程同时承载：按住 Meta 显示的 OSD、顶部中心岛 bar、屏幕顶部的指标进度条。
 
-一个轻量级「按住 Meta 显示系统状态 / 工作区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
-
-它读取 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 中模块化后端服务发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia`、`cosmic-text` 以及轻量声明式运行时 [`meta-ui`](crates/meta-ui) 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
+[`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 中的后端服务**只发布语义数据**。所有视觉结构、尺寸、字体、颜色、状态样式、布局都定义在静态模板和主题里。前端加载/编译一次模板，绑定运行时数据，再通过 [`meta-ui`](crates/meta-ui) 布局渲染。
 
 ## 🧩 架构
 
 ```text
-meta-shell-daemon（后端服务；只发布语义数据）
+meta-shell-daemon（只发布语义数据）
   ├── meta-shell-workspaces  按 WM 拆分的 provider 程序 + evdev Meta -> state.json, icons.json, data-workspaces.json
   ├── meta-shell-system      指标 + 网络 + flags -> data-system.json
   ├── meta-shell-tray        StatusNotifierItem 列表 -> data-tray.json, tray/
   └── meta-shell-media       MPRIS 元数据/状态/取色 -> data-media.json
 
-meta-shell（本仓库，Rust workspace）
+meta-shell（本仓库）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变基础原语
   ├── crates/meta-ui              静态模板编译器 + 声明式 UI 运行时
-  └── crates/meta-shell           可执行文件：Wayland layer-shell（OSD/bar/top-bars）、inotify、模板解释器
+  └── crates/meta-shell           可执行文件：Wayland layer-shell 宿主、inotify、模板解释器
 ```
 
-- 媒体元数据由 `meta-shell-media` 通过 MPRIS D-Bus 读取并以语义数据写入 `data-media.json`；全部视觉布局由前端静态模板负责。
-- 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
-- 媒体可视化目前由 `data-media.json` 中的数值渲染静态占位条；实时 cava 采集暂缓。
-- 顶栏和 OSD 共用同一个进程和 Wayland 连接。`ui-template.json` 从 `ui-source.json` 静态编译一次（组件嵌套、绑定、repeat、条件、数据依赖）；后端服务只发布动态视图数据（`data-*.json`）。前端实例化对应 surface 模板、绑定数据、交给 `meta-ui` 布局渲染，并通过 IPC 分发 action。hover 高亮、过渡动画和实时 cava 可视化暂时停用。
+旧独立 top-bars 渲染器已经从本 workspace 移出，单独归档在：https://github.com/aoterman12365/meta-shell-top-bars
 
-## ✨ 功能亮点
+## 🧱 静态 UI 与语义数据边界
 
-- 🖥 **原生 Wayland**：`wlr-layer-shell` 支持上/下/左/右及角落位置，2x 缓冲区渲染
-- 🪟 **工作区 pill**：上方可配置的工作区标签（序号 / 名称 / 两者同时）+ 细分隔线，下方更大的去重应用图标（活动高亮、urgent 边框、最小化变暗、`+N` 溢出）；pill 高度自动与媒体胶囊对齐
-- 📊 **系统信息 widget**（最左侧圆角正方形）：等间距横向进度条展示电池、温度、CPU、内存，行内居中显示 `前缀 + 数值 + 单位`；显示项、上下顺序、前缀/单位、范围与精度全部可配置
-- 🗂 **暂存区**：后端将暂存窗口作为普通工作区（不同名称，默认 `scratch`，可在后端 `backend.json` 配置）写入 `workspaces`；前端直接复用工作区 pill，零特殊代码
-- 🎵 **媒体胶囊**（位于 OSD 右侧）：
-  - 圆角矩形专辑封面与时钟合并：封面作为表盘，叠加刻度、时针/分针/秒针；无封面或无媒体时回退为圆角矩形时钟表盘（`cover_radius` 可调）
-  - 媒体胶囊背景可从专辑封面提取主色并生成渐变（`cover_gradient` 可配置开关、角度、混合比例和透明度；无封面回退纯色）
-  - 歌曲标题、歌手、专辑、播放进度条、播放/暂停/停止状态图标
-  - 可配置的 cava 音频可视化条（从 cava raw ASCII 子进程非阻塞读取）
-  - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
-  - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
-  - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- 🪟 **贴顶浮动 bar**：中心岛从静态 `ui-template.json` 与 `data-*.json` 视图数据实例化，再交给九宫格皮肤渲染；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`），不占窗口空间
-- ⚡ **中心灵动岛事件提示**：内容生成器在数值过高时把对应 item 颜色设为红色；在突然升高/状态变化时发送一次 beat 事件，中心灵动岛短时展开显示该组件内容和当前颜色（红/白），随后收回恢复时间；不含水波或 ECG 线
-- 🧩 **静态模板布局**：OSD 与 bar 结构位于 `ui-source.json` / 编译后的 `ui-template.json`；组件包含 `system`、`separator`、`workspaces`、`tray`、`media` 和中心岛
-- ⚡ **热更新**：约 1 秒内热加载 `config.json` / `theme.json`；`ui-template.json` 受监听，`data-*.json` 通过 inotify 热加载
-- 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
-- 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
+目标是严格分离：
+
+- **静态（模板/主题）**：布局、宽高、padding、gap、字体、颜色、渐变、圆角、状态样式、action、surface 元数据、指标 min/max/前后缀格式。
+- **动态（运行时数据）**：数值、布尔状态、文本、列表、图标/封面路径、workspace/window ID、播放状态、封面提取的原始 palette、visualizer 数值。
+- **前端**：泛化的模板编译器/解释器、泛化的 hosted surface 生命周期与 Wayland 渲染。Rust 里不再硬编码具体 hosted surface 名字。
+
+### 模板管线
+
+```text
+examples/ui-source.json
+  └─ meta-ui-compile
+      └─ examples/ui-template.json（同时作为内置 fallback）
+```
+
+`ui-source.json` 支持：
+
+- 组件 `components` 与编译期 `$ref` 展开、循环引用检测
+- `$bind` 数据绑定与作用域局部变量
+- `$repeat` 静态 `limit`、`$if` / `$if {then, else}`
+- 通用 helper：`$not`、`$nonempty`、`$eq`、`$bits`、`$first_upper`、`$format`、`$overflow_count`、`$overflow_text`、`$gradient`
+- 自动提取每个 surface 的数据依赖
+- surface 宿主元数据：`surface.namespace`、`layer`、`anchor`、`margin`、`exclusive_zone`、`input`
+- 节点类型：`Row`、`Column`、`Stack`、`Grid`、`Panel`、`Text`、`Image`、`Rectangle`、`Bar`、`Dots`、`Clock`、`Levels`、`Spacer`
+
+当前 `examples/ui-source.json` 中的 surface：
+
+```text
+osd         按住 Meta 的 OSD（system / workspaces / tray / media 组件）
+bar.center  悬浮中心岛 bar
+top-bars    顶部指标进度条（surface 元数据 + Row 组合 Dots/Bar）
+```
+
+`top-bars` 完全由模板声明。前端扫描模板里所有带 `surface` 元数据的 hosted surface，按 `namespace/layer/anchor/margin/exclusive_zone/input` 通用创建 layer surface；以后增加类似顶部条/角标的面板，只需要改模板配置。
+
+编译并安装模板：
+
+```bash
+cd ~/mynixos/nixos
+# 修改 examples/ui-source.json 之后
+cargo run -p meta-ui --bin meta-ui-compile -- \
+  examples/ui-source.json examples/ui-template.json
+cp examples/ui-template.json ~/.config/meta-shell/ui-template.json
+```
+
+前端监听 `~/.config/meta-shell/ui-template.json` 并热更新。
+
+### 动态数据文件
+
+默认 runtime 目录：`$XDG_RUNTIME_DIR/meta-shell`
+
+- `state.json`：后端 workspace/window 快照 + `meta_held` / `fullscreen`
+- `icons.json` + `icons/icon-*.png`：应用图标缓存
+- `data-system.json`：`metrics.{cpu,memory,battery,temperature}.{available,value}`、`network.{available,connected,kind}`、`flags.{microphone,notifications,volume}`
+- `data-workspaces.json`：`items[{id,index,name,label,active,urgent,windows[{id,app_id,icon,minimized,focused}]}]`、`bar.label`
+- `data-tray.json`：`items[{id,title,status,icon}]`
+- `data-media.json`：`has_media`、`title`、`artist`、`album`、`status`、`art_path`、`has_cover`、`palette`、`progress`、`visualizer`
+- `workspaces.sock`：前端 → workspace 服务（`activate_workspace`、`focus_window`、`refresh`）
+
+静态配置/主题文件在 `~/.config/meta-shell/`：
+
+- `ui-template.json`：编译后的 UI 模板
+- `theme.json`：颜色、命名样式、九宫格 skin
+- `config.json`：前端仍使用的宿主位置设置（bar 锚点、OSD 位置、hot edge、交互时序）
+
+## ✨ 功能特点
+
+- **单前端进程**承载 OSD、中心岛 bar、顶部进度条
+- **模板编译 UI**：嵌套组件编译期展开，运行期只绑定数据
+- **通用 hosted surface**：surface 元数据由模板声明，不按具体组件硬编码
+- **静态状态样式**：focused / urgent / minimized / attention / offline / playing 等状态由模板根据语义布尔值选择
+- **只有内容派生颜色动态**：媒体渐变只接收封面的原始 palette，角度/mix/opacity/base 都是静态配置
+- **热更新**：模板/主题配置受监听；`data-*.json` 通过 inotify 更新
+- **暂缓项**：过渡动画、hover 高亮、实时 cava 采集（目前 visualizer 是占位 levels）
 
 ## 📦 依赖
 
-- 支持 `zwlr_layer_shell_v1` 和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
-- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 后端服务（`meta-shell-workspaces`、`meta-shell-system`、`meta-shell-tray`、`meta-shell-media`）
-- 可选的 `cava`（1.0+，用于音频可视化；不在 `PATH` 时自动禁用可视化而不影响其它功能）
-- 打包构建需要启用 flakes 的 Nix（也可以直接 `cargo build`）
+- 支持 `zwlr_layer_shell_v1` 与 `wl_shm` 的 Wayland 合成器
+- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 服务：`meta-shell-workspaces`、`meta-shell-system`、`meta-shell-tray`、`meta-shell-media`
+- 打包构建需要 Nix flake，也可以直接 Cargo 构建
 
-## 🚀 快速开始（Nix Flake）
-
-```bash
-# 构建
-nix build github:aoterman12365/meta-shell
-
-# 直接从 flake 运行
-nix run github:aoterman12365/meta-shell
-
-# 或作为 flake input
-inputs.meta-shell.url = "github:aoterman12365/meta-shell";
-# 使用 inputs.meta-shell.packages.${pkgs.system}.default
-```
-
-开发：
+## 🚀 构建与运行
 
 ```bash
-nix develop
-cargo build
-cargo test
-# 从运行时文件和配置渲染一张 PNG，便于不依赖 Wayland 调试界面
-cargo run -- --preview /tmp/osd.png
+cd ~/mynixos/nixos
+
+# 只求值
+nix flake check --no-build
+
+# 构建 home 配置但不激活
+home-manager build --flake .#hi --no-out-link
+
+# 激活
+home-manager switch --flake .#hi
 ```
 
-## ⚙️ 配置
-
-配置路径：`~/.config/meta-shell/config.json`  
-可用 `META_SHELL_CONFIG=/path/to/config.json` 覆盖。示例见 [`examples/config.json`](examples/config.json)；缺失字段使用默认值。
-
-### 基础 / 旧版兼容字段
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `position` | `top-center` | `top-center`、`top-left`、`top-right`、`bottom-center`、`bottom-left`、`bottom-right` |
-| `margin_top` / `margin_bottom` / `margin_left` / `margin_right` | `48` / `48` / `24` / `24` | layer-shell 边距（逻辑像素） |
-| `ui_scale` | `1.0` | 整体缩放控件、字体、padding、圆角和图标 |
-| `icon_size` | `22` | 图标逻辑尺寸 |
-| `max_icons` | `5` | 每个工作区最多显示的图标数（1–16），超出显示 `+N` |
-| `font_family` | `Sans` | 字体族（使用 fontconfig / cosmic-text 回退，支持中文） |
-| `number_font_size` | `15` | 工作区编号/占位字体大小（逻辑像素） |
-| `more_font_size` | `11` | `+N` 字体大小 |
-| `padding_x` / `padding_y` | `10` / `8` | OSD 外层 padding |
-| `pill_padding_x` / `pill_padding_y` | `10` / `5` | 工作区 pill padding |
-| `pill_gap` / `item_gap` | `6` / `5` | widget 间距 / 内部元素间距 |
-| `osd_radius` / `pill_radius` | `18` / `13` | 外层 / pill 圆角 |
-| `border_width` | `1` | 边框宽度 |
-| `minimized_opacity` | `0.45` | 全部窗口最小化时的图标透明度 |
-| `meta_hide_delay_ms` | `150` | 松开 Meta 后 OSD 的延迟隐藏时间（毫秒，0–2000），避免瞬态闪烁 |
-| `colors.*` | 见示例 | 颜色支持 `#rgb`、`#rrggbb`、`#rrggbbaa`、`rgb()`、`rgba()`、`transparent` |
-
-### 插件布局
-
-```json
-"layout": ["system", "separator", "workspaces", "separator", "media"]
-```
-
-- 每个数组元素按顺序实例化一个 widget；支持 `name:实例名` 形式（例如 `"separator:2"`），其配置可写在 `widgets["separator:2"]` 或回退到 `widgets.separator`。
-- `separator` 是特殊 widget：如果它前面或后面没有可见的非分隔 widget（例如 `media` 以 `hide` 模式隐藏），它会自动折叠，不会留下多余竖线。
-- 默认布局为 `["system", "separator", "workspaces", "separator", "media"]`。
-
-### `hot_edge`
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `enabled` | `false` | 是否启用热边呼出 Dock（示例和当前配置里为 `true`） |
-| `edge` | `top` | 触发热边：`top`、`bottom`、`left`、`right` |
-| `size` | `2` | 热边厚度（逻辑像素） |
-| `length` | `320` | 热边感应段长度（逻辑像素，居中放置） |
-| `hide_delay_ms` | `600` | 鼠标离开 OSD 后的隐藏延迟（毫秒） |
-
-热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。中心点击圆点在鼠标靠近/悬停时会明显显示圆点与提示环，离开后恢复低透明度。点击通过 `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock` 发给 workspace 服务，由 provider 转换为对应合成器的工作区切换命令；bar 服务控制消息走 `$XDG_RUNTIME_DIR/meta-shell/bar.sock`。
-
-### `osd_anchor`
-
-OSD 与 bar 可以各自使用独立绝对锚点，也可以让 OSD 锚点相对 bar 锚点（可点击圆点）定位。OSD 的锚点是其**顶部中心**。省略 `osd_anchor` 时继续使用旧版 `position` + `margin_*` 行为。
-
-```json
-"osd_anchor": { "mode": "absolute", "x": "center", "y": 48 }
-```
-
-```json
-"osd_anchor": { "mode": "bar", "dx": 0, "dy": 38 }
-```
-
-- `mode: "absolute"`：`x` 为 `"center"` / `"left"` / `"right"` 或逻辑像素数值，`y` 为顶部中心距屏幕上边缘的逻辑像素。
-- `mode: "bar"`（也接受 `"relative"` / `"relative_to_bar"`）：`dx` / `dy` 是 OSD 顶部中心相对 bar 可点击圆点锚点的偏移；移动 bar 锚点时 OSD 跟随。
-
-### `bar`
-
-浮动顶栏与 OSD 共用配置文件和进程。`bar` 启用后创建左/中/右三个独立浮动块，以及一个固定在屏幕水平中心的透明点击热区（点击热区可呼出 OSD，指针离开后延迟隐藏；左右浮动块完全不拦截输入）。
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `enabled` | `false` | 是否启用顶栏（示例配置启用） |
-| `hide_on_fullscreen` | `false` | 全屏时是否隐藏；默认保持显示，需要时用户可自行打开 |
-| `anchor_x` | `"center"` | 可点击圆点（以及中间浮动块中心）的绝对水平位置：`"center"`、`"left"`、`"right"` 或逻辑像素数值；这是 bar 唯一的绝对水平锚点 |
-| `anchor_y` | `12` | 可点击圆点中心距屏幕上边缘的绝对逻辑像素，可为负值；所有浮动块和文字以它为中心一起上下移动，不改变圆角形状 |
-| `left_offset` / `right_offset` | `0` / `0` | 左/右浮动块相对左右屏幕边缘的偏移（可负值）；它们与中间块共享 `anchor_y` 作为垂直锚点 |
-| `padding_x` / `padding_y` | `8` / `2` | 浮动块内部 padding（更薄的高度） |
-| `gap` | `10` | 同一浮动块内 widget 间距 |
-| `radius` | `14` | 浮动块圆角 |
-| `border_width` | `0` | 边框宽度；默认无边框 |
-| `opacity` | `1.0` | 整体透明度倍率 |
-| `background` / `border` | `rgba(18, 19, 24, 0.55)` / `rgba(255, 255, 255, 0.10)` | 浮动块背景/边框颜色 |
-| `text_color` | `rgba(255,255,255,0.92)` | bar 文字默认颜色；具体 item 的颜色由后端 `BarItem.color` 指定 |
-| `edge_feather` / `edge_min_alpha` | `10` / `0.15` | 灵动岛边缘羽化宽度（逻辑像素）和边缘最低背景透明度比例 |
-| `text_edge_fade` / `text_edge_min_alpha` | `true` / `0.25` | 文字/内容在靠近羽化边缘时同步渐变变透明，可把文字放进羽化渐变区 |
-| `shadow` / `shadow_pad` / `shadow_opacity` | `true` / `10` / `0.24` | 软阴影开关、额外透明边距与透明度 |
-| `click_radius` / `dot_opacity` | `11` / `0.12` | 中心点击热区半径与中心小点透明度（0 为几乎不可见） |
-| `font_size` | `12` | bar widget 默认字体大小 |
-| `center_alert` | 见下 | 顶层 `center_alert` 配置控制中心灵动岛事件提示 |
-
-`center_alert`：
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `enabled` | `true` | 是否启用中心灵动岛事件提示 |
-| `expand_duration_ms` / `hold_ms` / `collapse_duration_ms` | `200` / `850` / `260` | 展开、保持、收回时长（毫秒） |
-| `max_width` / `padding_x` | `230` / `14` | 中心展开最大宽度与文字左右 padding |
-| `scale` | `1.18` | 中心提示展开时的整体放大倍率（同时作用于宽高和字体大小，受 `max_width` 限制） |
-| `expand_curve` / `collapse_curve` | `[0.22,1,0.36,1]` / `[0.4,0,0.2,1]` | 展开/收回的 cubic-bezier 曲线，支持数组 `[x1,y1,x2,y2]` 或 `"cubic-bezier(...)"` 字符串 |
-| `height_extra` | `4` | 展开时额外高度（逻辑像素，居中对称） |
-| `clock_fade_ms` | `120` | 时间内容淡出时间 |
-| `cooldown_ms` | `500` | 事件节流，避免连续抖动 |
-| `danger_color` | `#ff6b6b` | 内置组件判定过高时使用的红色；外部 item 通过 `color` 字段直接指定颜色 |
-
-顶栏内容配置已迁移到后端 `backend.json` 的 `bar_content`：`items.left/center/right` 决定三组显示项，`widgets.<name>` 配置图标、补零、槽位、对齐与 `alert` 提醒阈值。内置生成器输出完整 `BarItem`（`id`、`text`、`font`、`color`、`island`、`order`、`slots`、`align`、`anchor_center`、`beat`），前端只负责渲染，不解析 `C/R/T/S/P` 或字体内容。默认格式与图标（均由配置驱动）：CPU=`C`、内存=`R`、温度=`T`、音量=`S`、电池=`P`；静音改为 `$`，充电改为 `C`；CPU/内存/音量/电池默认补零，单位默认不显示；网络为 Nerd Font 字形 `\uf1eb`。
-
-温度提醒使用状态机：`high` 以上持续 `samples` 个采样点才触发一次中心提示，回落到 `high - hysteresis` 以下才重新允许提醒，并带 `cooldown_ms` 冷却；普通温度波动不会触发中心岛。其他组件的阈值也在后端 `bar_content.widgets.<name>.alert` 中配置。
-手动触发中心灵动岛事件提示（测试用）：
+直接 Cargo 检查/测试：
 
 ```bash
-meta-shell --trigger-ripple cpu
-meta-shell --trigger-ripple temperature --ripple-amplitude 1.2
+cargo check --workspace --all-targets
+cargo test --workspace
 ```
 
-支持 `cpu`、`memory`/`mem`、`temperature`/`temp`、`battery`/`bat`、`network`/`net`、`volume`/`vol`；会在中心灵动岛展开显示对应组件内容。
-
-### `widgets.system`
-
-位于布局中的最左侧，渲染为圆角正方形；内部按 `items` 配置顺序从上到下等间距排列横向进度条，每行居中叠加数值文字。
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `size` | `68` | 正方形边长（逻辑像素，按 `ui_scale` 缩放） |
-| `padding` | `5` | 正方形内边距 |
-| `row_gap` | `2.5` | 行间距 |
-| `row_radius` | `3` | 每行进度条圆角 |
-| `font_size` | `10` | 行内数值字体大小 |
-| `radius` | 跟随 `pill_radius` | 正方形圆角半径 |
-| `background` / `track_color` / `fill_color` / `text_color` | 跟随主题 | 可选颜色覆盖；默认背景 `colors.pill`、轨道白色 10%、填充为 62% 的 `colors.pill_active`、文字 `colors.text` |
-| `items` | 电池/温度/CPU/内存 | 有序数组；顺序即从上到下顺序，删除或留空则隐藏对应行 |
-
-每个 item 字段：
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `metric` | 必填 | `battery`、`temperature`、`cpu`、`memory` |
-| `prefix` | `B` / `T` / `C` / `M` | 数值前显示的字符，可设为空字符串 |
-| `suffix` | `%` / `°C` / `%` / `%` | 数值后显示的单位，可设为空字符串 |
-| `min` / `max` | `0`–`100`；温度 `20`–`100` | 进度条映射范围 |
-| `decimals` | `0` | 数值小数位（0–3） |
-
-数据来自后端 `system.json`；超过 5 秒未更新或对应硬件不可用时该行显示 `--` 且进度条为空。
-
-### `widgets.workspaces`
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `icon_scale` | `1.6` | 工作区应用图标相对根配置 `icon_size` 的放大倍数 |
-| `number_gap` | `2` | 工作区编号与图标行之间的垂直间距（逻辑像素） |
-| `divider_offset` | `0` | 细分隔线的垂直偏移（逻辑像素，负值上移；当前配置用 `-6.4` 对齐系统电池条下边缘） |
-| `number_offset` | `0` | 工作区编号的额外垂直偏移（逻辑像素，负值上移；当前配置用 `-3.5` 把编号上移） |
-| `label_mode` | `name` | 工作区顶部显示内容：`index`（序号）、`name`（名称）、`both`（两者同时；名称与序号相同时只显示一次） |
-| `label_separator` | `" "` | `label_mode=both` 时序号与名称之间的分隔符 |
-| `empty_workspace.enabled` | `true` | 是否在空工作区显示可点击的空窗口占位组件；关闭后空工作区不显示占位 |
-| `empty_workspace.bg_color` / `border_color` | 未设置 | 空窗口竖向胶囊占位组件的背景/边框颜色覆盖 |
-| `focus_bg_color` | `rgba(161, 192, 235, 0.24)` | 聚焦窗口图标的高亮背景色（默认匹配 COSMIC 主题蓝色 `#A1C0EB`），支持所有颜色格式 |
-| `focus_border_color` | `#a1c0eb` | 聚焦窗口图标的高亮边框色 |
-| `show_divider` | `true` | 在编号与图标之间绘制一条细横线 |
-| `divider_width` | `0.5` | 细线宽度（逻辑像素） |
-| `divider_alpha` | `0.24` | 细线透明度 |
-| `divider_color` | 未设置 | 细线颜色覆盖（默认跟随当前 pill 的文字颜色与 `divider_alpha`） |
-
-工作区 pill 采用「上编号、下图标」的纵向排布：编号贴近顶部，图标行占据剩余更多垂直空间；有媒体胶囊时 pill 会拉伸到与胶囊同高。建议把后端 `backend.json` 的 `icon_px` 设为 `96` 或更高，以匹配放大后的图标。
-
-### `widgets.separator`
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `spacing` | `9` | 分隔线占用的逻辑宽度 |
-| `line_width` | `1` | 竖线宽度 |
-| `height_fraction` | `0.56` | 竖线高度占内容高度的比例 |
-| `alpha` | `0.55` | 线条透明度系数 |
-| `color` | 未设置 | 可选颜色覆盖；默认使用 `colors.border` 并提升到可见透明度 |
-
-### `widgets.media`
-
-| 字段 | 默认值 | 说明 |
-| --- | --- | --- |
-| `width` | `270` | 媒体胶囊总宽度（逻辑像素，包含 padding） |
-| `padding_x` / `padding_y` | `10` / `8` | 胶囊内边距 |
-| `gap` | `10` | 封面、文字列、可视化列之间的间距 |
-| `clock_size` | `48` | 封面时钟区域尺寸（逻辑像素，圆角正方形） |
-| `cover_radius` | `10` | 封面/时钟表盘圆角半径（逻辑像素） |
-| `row_gap` | `4` | 文字/进度条行间距 |
-| `show_clock` | `true` | 是否在圆形表盘上绘制刻度与指针 |
-| `show_cover` | `true` | 是否显示专辑封面（关闭后使用纯色圆形表盘） |
-| `show_title` / `show_artist` / `show_album` | `true` / `true` / `false` | 是否显示标题 / 歌手 / 专辑 |
-| `show_progress` | `true` | 是否显示播放进度条 |
-| `show_status` | `true` | 是否显示播放/暂停/停止状态图标 |
-| `show_when_no_media` | `true` | 无媒体时是否仍显示媒体胶囊；设为 `false` 则隐藏 |
-| `no_media_mode` | `clock` | 无媒体行为：`clock`（默认，回退为圆形时钟；无占位文字时缩成仅时钟胶囊）、`placeholder`（显示占位文字）、`hide`（完全隐藏） |
-| `placeholder_title` / `placeholder_artist` | `""` / `""` | 无媒体或 `clock`/`placeholder` 模式下的占位文字 |
-| `title_font_size` / `artist_font_size` / `album_font_size` | `13.5` / `11.5` / `10.5` | 字体大小 |
-| `title_color` / `artist_color` / `album_color` | 未设置 | 可选颜色覆盖 |
-| `progress_height` | `3` | 进度条高度 |
-| `progress_color` | `colors.pill_active` | 进度条填充颜色 |
-| `clock.show_ticks` / `clock.show_hands` / `clock.show_second_hand` | `true` | 时钟刻度 / 指针 / 秒针开关 |
-| `clock.face_color` / `clock.hand_color` / `clock.second_color` / `clock.tick_color` / `clock.cover_overlay` | 未设置 | 表盘/指针/秒针/刻度/封面上遮罩的颜色覆盖 |
-| `cover_gradient.enabled` | `true` | 从封面提取主色生成胶囊背景渐变；无封面或加载失败回退纯色 |
-| `cover_gradient.angle` | `135` | 渐变方向角度（度，0 为从左到右） |
-| `cover_gradient.mix` | `0.42` | 提取色与基础深色背景的混合比例（0 保留原色，1 完全混合） |
-| `cover_gradient.opacity` | `0.92` | 渐变层透明度 |
-| `visualizer.enabled` | `true` | 也兼容顶层 `show_visualizer` |
-| `visualizer.bars` | `12` | 可视化条数量（1–64，同时用于 cava 的 `bars`） |
-| `visualizer.width` / `height` / `gap` | `48` / `36` / `2` | 可视化列逻辑尺寸与条间距 |
-| `visualizer.color` | `colors.pill_active` | 可视化条颜色 |
-| `visualizer.show_when_paused` | `true` | 暂停时是否仍显示静止的基线；`false` 时暂停隐藏可视化条 |
-| `visualizer.cava_path` | `cava` | cava 可执行文件路径 |
-| `visualizer.framerate` | `30` | cava 刷新率 |
-| `visualizer.sensitivity` | `100` | cava 灵敏度百分比（cava 语法，100 为默认，200 为两倍） |
-| `visualizer.input_method` / `visualizer.input_source` | `pipewire` / `auto` | cava 输入方式；PipeWire 异常时可改为 `pulse` / `auto` |
-
-如果 `show_title`、`show_artist`、`show_album`、`show_progress`、`show_status` 全部关闭（且保持 `show_album=false`），会移除文字列，胶囊自动收缩为封面时钟 + 可视化列（若启用）。
-
-cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/meta-shell/cava-<pid>.conf`，退出时清理。只有 OSD 可见、MPRIS 状态为 Playing 且 `visualizer.enabled=true` 时才会运行；OSD 隐藏或暂停时立即杀掉子进程，不占用后台资源。
-
-## 📡 运行时协议
-
-前端读取后端写入的：
-
-- `$XDG_RUNTIME_DIR/meta-shell/state.json`：`meta_held`、`fullscreen`、`updated_ms`（`CLOCK_MONOTONIC` 毫秒）、`workspaces[]`（暂存区由后端作为带名称的工作区加入其中）
-- `$XDG_RUNTIME_DIR/meta-shell/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
-- `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`：预渲染图标
-- `$XDG_RUNTIME_DIR/meta-shell/data-system.json`：语义指标 / 网络 / flags 数据
-- `$XDG_RUNTIME_DIR/meta-shell/data-workspaces.json`：工作区、窗口和 bar 标签数据
-- `$XDG_RUNTIME_DIR/meta-shell/data-tray.json`：托盘 item 列表和图标路径
-- `$XDG_RUNTIME_DIR/meta-shell/data-media.json`：媒体元数据、状态、取色和可视化数值
-- `~/.config/meta-shell/ui-template.json`：静态 UI 模板（用 `meta-ui-compile` 从 `examples/ui-source.json` 编译）
-- `$XDG_RUNTIME_DIR/meta-shell/tray/icon-*.png`：后端生成的 StatusNotifierItem 托盘图标
-- `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`：前端 → workspace 服务（`focus_window`、`refresh`、`activate_workspace`）
-- `~/.config/meta-shell/theme.json`：用户维护的 `meta-ui` 主题和九宫格皮肤元数据
-
-可用 `META_SHELL_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
-
-## 🔍 调试
+## 📡 运行时与调试
 
 ```bash
-# 查看当前状态文件
+# 查看 state.json
 meta-shell --print-state
 
 # 详细日志
 meta-shell -v
 
-# 用当前配置/状态/图标渲染 PNG（不需要 Wayland）
+# 用当前 OSD 数据渲染 PNG（不需要 Wayland）
 meta-shell --preview /tmp/osd.png
 ```
+
+可用 `META_SHELL_RUNTIME_DIR` / `META_SHELL_CONFIG` 覆盖运行时和配置文件路径。
+
+## 📚 文档
+
+- [设计概要](docs/design.md)
+- [`meta-ui` 运行时与模板参考](crates/meta-ui/README.md)
+- [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon)
 
 ## 📄 许可证
 
 MIT — 见 [LICENSE](LICENSE)。
-
----
-
-> 🤖 本项目的代码由 AI 生成。
