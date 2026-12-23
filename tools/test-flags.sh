@@ -19,12 +19,13 @@ if flags is None:
     sys.exit(1)
 text = flags.get('text', '')
 mask = (ord(text[0]) - 0x2800) if text and 0x2800 <= ord(text[0]) <= 0x28FF else -1
-print(f"flags text={text!r} mask={mask} color={flags.get('color')} font_size={flags.get('font_size')}")
+print(f"flags text={text!r} mask=0x{mask:x} color={flags.get('color')} font_size={flags.get('font_size')}")
 if mask >= 0:
     labels = []
-    if mask & 1: labels.append('microphone')
-    if mask & 2: labels.append('notification')
-    if mask & 4: labels.append('volume')
+    # Braille rows 2/3/4 mapping: mic=dot2(0x02), notification=dot3(0x04), volume=dot7(0x40)
+    if mask & 0x02: labels.append('microphone')
+    if mask & 0x04: labels.append('notification')
+    if mask & 0x40: labels.append('volume')
     print('active:', ', '.join(labels) if labels else 'none')
 PY
 }
