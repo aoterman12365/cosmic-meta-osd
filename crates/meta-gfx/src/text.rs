@@ -1,4 +1,4 @@
-use crate::config::Rgba;
+use crate::color::Rgba;
 use crate::render::{Canvas, RENDER_SCALE};
 use cosmic_text::{
     Attrs, Buffer, Color, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping,

@@ -1,7 +1,7 @@
 use crate::assets::AssetStore;
 use crate::spec::{Action, Align, Dim, Justify, LayoutMode, Node, NodeKind, StyleProps, UiSpec};
 use crate::theme::{Insets, Theme};
-use osd_core::{Rect, Size, TextEngine};
+use meta_gfx::{Rect, Size, TextEngine};
 
 #[derive(Clone, Debug)]
 pub struct Hit {

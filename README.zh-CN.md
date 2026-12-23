@@ -27,9 +27,9 @@ meta-shell-daemon（只发布语义数据）
   └── meta-shell-media       MPRIS 元数据/状态/取色 -> data-media.json
 
 meta-shell（本仓库）
-  ├── crates/osd-core             配置、状态解析、canvas/文字/渐变基础原语
+  ├── crates/meta-gfx             canvas、文字、颜色和图片绘制原语
   ├── crates/meta-ui              静态模板编译器 + 声明式 UI 运行时
-  └── crates/meta-shell           可执行文件：Wayland layer-shell 宿主、inotify、模板解释器
+  └── crates/meta-shell           可执行文件：Wayland layer-shell 宿主、配置/状态、inotify、模板解释器
 ```
 
 旧独立 top-bars 渲染器已经从本 workspace 移出，单独归档在：https://github.com/aoterman12365/meta-shell-top-bars

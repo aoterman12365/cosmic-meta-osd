@@ -31,7 +31,7 @@ impl App {
                 return false;
             }
         };
-        let Some(new_state) = osd_core::parse_state(&text) else {
+        let Some(new_state) = crate::state::parse_state(&text) else {
             return false;
         };
         let changed = !self.state_loaded

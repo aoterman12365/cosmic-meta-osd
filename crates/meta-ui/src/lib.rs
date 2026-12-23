@@ -1,7 +1,7 @@
 //! Lightweight declarative overlay UI runtime.
 //!
 //! `meta-ui` turns a small JSON component tree plus a theme/skin file into
-//! pixels on an existing `osd_core::Canvas`. It deliberately has no script
+//! pixels on an existing `meta_gfx::Canvas`. It deliberately has no script
 //! language, no CSS cascade and no window management: the host owns Wayland
 //! surfaces and action delivery, while generators only emit data.
 
@@ -13,7 +13,7 @@ pub mod template;
 pub mod theme;
 
 pub use layout::{compute_layout, Hit, LayoutNode, LayoutTree};
-pub use osd_core::{Rect, Size};
+pub use meta_gfx::{Rect, Size};
 pub use render::UiRuntime;
 pub use spec::{
     Action, Align, BackgroundGradient, Dim, Fit, IpcAction, Justify, LayoutMode, Node, NodeKind,

@@ -26,9 +26,9 @@
   负责：数值、布尔状态、文本、列表、路径、ID、状态、palette、levels
 
 前端层
-  osd-core  原语（Canvas、文字、渐变、状态解析）
+  meta-gfx  Canvas、文字、颜色、图片绘制原语
   meta-ui   模板编译器、表达式 helper、布局、渲染
-  meta-shell Wayland 宿主、inotify、热更新、action 分发
+  meta-shell Wayland 宿主、配置/状态、inotify、热更新、action 分发
 ```
 
 ## 模板系统

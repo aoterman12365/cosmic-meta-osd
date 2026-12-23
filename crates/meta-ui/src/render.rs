@@ -2,7 +2,7 @@ use crate::assets::AssetStore;
 use crate::layout::{compute_layout, LayoutNode, LayoutTree};
 use crate::spec::{Fit, NodeKind, TextAlign, TextVAlign, UiSpec};
 use crate::theme::Theme;
-use osd_core::{Canvas, Rect, Rgba, Size, TextEngine};
+use meta_gfx::{Canvas, Rect, Rgba, Size, TextEngine};
 
 pub struct UiRuntime {
     pub theme: Theme,

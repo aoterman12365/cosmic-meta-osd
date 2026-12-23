@@ -183,14 +183,14 @@ impl App {
             let c = d as f32 * 0.5;
             if alpha > 0.0 {
                 if hovered {
-                    canvas.fill_circle(c, c, 4.2, osd_core::Rgba::new(1.0, 1.0, 1.0, 0.16));
-                    canvas.stroke_circle(c, c, 3.4, osd_core::Rgba::new(1.0, 1.0, 1.0, 0.28), 1.0);
+                    canvas.fill_circle(c, c, 4.2, meta_gfx::Rgba::new(1.0, 1.0, 1.0, 0.16));
+                    canvas.stroke_circle(c, c, 3.4, meta_gfx::Rgba::new(1.0, 1.0, 1.0, 0.28), 1.0);
                 }
                 canvas.fill_circle(
                     c,
                     c,
                     if hovered { 2.4 } else { 1.6 },
-                    osd_core::Rgba::new(1.0, 1.0, 1.0, alpha),
+                    meta_gfx::Rgba::new(1.0, 1.0, 1.0, alpha),
                 );
             }
             canvas.to_argb8888(&mut pixels);

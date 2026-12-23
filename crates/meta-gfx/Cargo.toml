@@ -1,0 +1,14 @@
+[package]
+name = "meta-gfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Canvas, text rendering and color primitives for meta-shell"
+
+[dependencies]
+tiny-skia.workspace = true
+cosmic-text.workspace = true
+image.workspace = true
+csscolorparser.workspace = true

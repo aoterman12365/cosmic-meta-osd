@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/osd-core",
+  "crates/meta-gfx",
   "crates/meta-ui",
   "crates/meta-shell",
   "tools/text-glass-lab",
@@ -19,13 +19,14 @@ libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tiny-skia = "0.12"
+csscolorparser = "0.9.2"
 cosmic-text = "0.19"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { version = "5.11", default-features = false, features = ["async-io", "blocking-api"] }
-osd-core = { path = "crates/osd-core" }
+meta-gfx = { path = "crates/meta-gfx" }
 meta-ui = { path = "crates/meta-ui" }
 
 [profile.release]

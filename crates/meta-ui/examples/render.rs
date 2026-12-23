@@ -1,5 +1,5 @@
 use meta_ui::{Size, Theme, UiRuntime, UiSpec};
-use osd_core::Canvas;
+use meta_gfx::Canvas;
 use std::env;
 use std::fs;
 use std::path::Path;

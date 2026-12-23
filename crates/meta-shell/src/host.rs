@@ -565,7 +565,7 @@ impl App {
                     d as f32 / 2.0,
                     d as f32 / 2.0,
                     1.6,
-                    osd_core::Rgba::new(1.0, 1.0, 1.0, alpha),
+                    meta_gfx::Rgba::new(1.0, 1.0, 1.0, alpha),
                 );
             }
             canvas.to_argb8888(&mut pixels);

@@ -1,6 +1,6 @@
 use crate::spec::StyleProps;
-use osd_core::config::parse_color;
-use osd_core::Rgba;
+use meta_gfx::parse_color;
+use meta_gfx::Rgba;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;

@@ -1,4 +1,4 @@
-use crate::config::Rgba;
+use crate::color::Rgba;
 use tiny_skia::{
     FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pixmap,
     PixmapPaint, Point, Rect as SkRect, SpreadMode, Stroke, Transform,

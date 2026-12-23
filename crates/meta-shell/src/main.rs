@@ -1,9 +1,9 @@
 use meta_ui::{Action, DataStore, LayoutTree, Size as UiSize, Template, Theme, UiRuntime, UiSpec};
-use osd_core::config::{load_config, BarAnchorX, OsdAnchor};
-use osd_core::render::{Canvas, RENDER_SCALE};
-use osd_core::{
-    monotonic_ms, read_file_limited, OsdConfig, RuntimePaths, RuntimeState, STATE_STALE_MS,
+use crate::config::{load_config, BarAnchorX, OsdAnchor, ShellConfig};
+use crate::state::{
+    monotonic_ms, read_file_limited, RuntimePaths, RuntimeState, STATE_STALE_MS,
 };
+use meta_gfx::{Canvas, RENDER_SCALE};
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs;
@@ -32,6 +32,8 @@ mod actions;
 mod host;
 mod runtime;
 mod visibility;
+mod config;
+mod state;
 mod wayland;
 use runtime::ConfigStat;
 use wayland::{BarHotspot, BarIslandSurface, HostedSpec, HostedSurface, PointerTarget, ShmBuffer};
@@ -144,7 +146,7 @@ fn send_ripple_trigger(paths: &RuntimePaths, widget: &str, _amplitude: f32) -> R
 struct App {
     paths: RuntimePaths,
     verbose: bool,
-    cfg: OsdConfig,
+    cfg: ShellConfig,
     state: RuntimeState,
     state_loaded: bool,
     last_config_stat: Option<ConfigStat>,

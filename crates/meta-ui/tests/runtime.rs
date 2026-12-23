@@ -1,6 +1,6 @@
 use image::{Rgba, RgbaImage};
 use meta_ui::{Action, DataStore, NodeKind, Size, Template, Theme, UiRuntime, UiSpec};
-use osd_core::Canvas;
+use meta_gfx::Canvas;
 use std::fs;
 use std::path::PathBuf;
 

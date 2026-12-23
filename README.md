@@ -27,9 +27,9 @@ meta-shell-daemon (semantic data only)
   └── meta-shell-media       MPRIS metadata/state/palette -> data-media.json
 
 meta-shell (this repository)
-  ├── crates/osd-core             config, state parsing, canvas/text/gradient primitives
+  ├── crates/meta-gfx             canvas, text, color and image primitives
   ├── crates/meta-ui              static-template compiler + declarative UI runtime
-  └── crates/meta-shell           binary: Wayland layer-shell host, inotify, template interpreter
+  └── crates/meta-shell           binary: Wayland layer-shell host, config/state, inotify, template interpreter
 ```
 
 The old standalone top-bars renderer has been removed from this workspace and archived separately: https://github.com/aoterman12365/meta-shell-top-bars

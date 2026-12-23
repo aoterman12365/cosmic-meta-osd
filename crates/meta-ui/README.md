@@ -1,7 +1,7 @@
 # meta-ui
 
 `meta-ui` is a small declarative UI runtime for Wayland overlay tools. It turns
-a static JSON template plus runtime data and a theme into an `osd_core::Canvas`.
+a static JSON template plus runtime data and a theme into an `meta_gfx::Canvas`.
 It intentionally does not implement QML, CSS, a scripting language, window
 management or text input.
 
