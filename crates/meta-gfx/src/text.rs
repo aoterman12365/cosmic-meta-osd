@@ -57,9 +57,9 @@ impl TextEngine {
     pub fn new() -> Self {
         let mut font_system = Self::new_filtered_font_system();
         let preferred = [
+            "Noto Sans CJK SC",
             "Sarasa UI J",
             "Sarasa Gothic SC",
-            "Noto Sans CJK SC",
             "Noto Sans",
             "DejaVu Sans",
             "Liberation Sans",
@@ -101,16 +101,13 @@ impl TextEngine {
         let mut db = fontdb::Database::new();
         let mut seen = HashSet::new();
         for query in [
-            "Sarasa UI J:weight=regular",
-            "Sarasa UI J:weight=demibold",
-            "Sarasa UI J:weight=bold",
+            "Noto Sans CJK SC",
             "Noto Sans",
             "Noto Sans Mono",
             "Noto Sans Symbols",
             "Noto Sans Symbols2",
             "Noto Color Emoji",
             "Maple Mono NL NF CN:weight=regular",
-            "Maple Mono NL NF CN:weight=demibold",
             "DejaVu Sans",
         ] {
             let Ok(out) = std::process::Command::new("fc-match")
