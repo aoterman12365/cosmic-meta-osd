@@ -17,20 +17,17 @@
 
 一个轻量级「按住 Meta 显示系统状态 / 工作区 / 媒体胶囊」Wayland 前端，适用于支持 `wlr-layer-shell` 的合成器。
 
-它只读取后端 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia` 和 `cosmic-text` 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
+它读取 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 中模块化后端服务发布的运行时文件，使用原生 Wayland client、`wl_shm`、`tiny-skia`、`cosmic-text` 以及轻量声明式运行时 [`meta-ui`](crates/meta-ui) 绘制；不使用 GTK、libcosmic、iced、egui、Cairo、Pango 或 Python。
 
 ## 🧩 架构
 
 ```text
-meta-shell-daemon（后端）
-  ├── 内置 Rust providers（COSMIC / niri / sway / scroll / Hyprland / mango）
-  ├── evdev Meta 监听、desktop/icon 解析与 PNG 图标缓存
-  └── 原子写入：
-        $XDG_RUNTIME_DIR/meta-shell/state.json   # 工作区（含暂存区）+ meta_held + fullscreen
-        $XDG_RUNTIME_DIR/meta-shell/icons.json
-        $XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png
-        $XDG_RUNTIME_DIR/meta-shell/system.json  # 电池 / 温度 / CPU / 内存 / 网络 / 音量
-        $XDG_RUNTIME_DIR/meta-shell/bar-items.json  # 后端生成顶栏 BarItem 与 beat
+meta-shell-daemon（后端服务）
+  ├── meta-shell-workspaces  providers + evdev Meta + 工作区/图标快照 -> state.json, icons.json
+  ├── meta-shell-system      CPU / 内存 / 电池 / 温度 / 网络 / 音量 -> system.json
+  ├── meta-shell-tray        StatusNotifierItem -> tray.json, tray/
+  ├── meta-shell-bar         bar/widget 语义与 flags -> bar-ui.json（meta-ui spec）
+  └── meta-shell-topbars     顶部进度条 -> top-bars.json
 
 meta-shell（本仓库，Rust workspace）
   ├── crates/osd-core             配置、状态解析、canvas/文字/渐变、widget trait/registry
@@ -40,15 +37,16 @@ meta-shell（本仓库，Rust workspace）
   ├── crates/widget-workspaces    工作区 pill 与应用图标
   ├── crates/widget-separator     垂直分隔线
   ├── crates/widget-media         媒体胶囊：MPRIS、封面时钟、cava 可视化
-  ├── crates/osd-bar              通用 BarItem 三段浮动顶栏布局、渲染、中心事件提示
-  └── crates/meta-shell      可执行文件：Wayland layer-shell、inotify、主循环
+  ├── crates/meta-ui              轻量声明式 UI 运行时（JSON 树、布局、九宫格皮肤、action）
+  ├── crates/osd-bar              旧 bar 布局 crate（迁移期兼容保留）
+  └── crates/meta-shell           可执行文件：Wayland layer-shell、inotify、主循环
 ```
 
 - 媒体元数据由前端通过 MPRIS D-Bus（`org.mpris.MediaPlayer2.Player`）直接读取，不会写进后端 `state.json`。
 - 前端不扫描 `.desktop`，也不读取输入设备；工作区（包括暂存区）和图标信息都来自后端运行时文件。暂存区由后端以普通工作区条目的形式提供，仅使用不同的工作区名称，前端使用完全相同的 pill 代码渲染。
 - 前端 widget 是 Rust workspace crate，通过 `Widget` trait + `WidgetRegistry` 注册；配置里的 `layout` 数组决定排列顺序。
 - cava 只在 OSD 可见、媒体正在播放且可视化开启时启动，隐藏或暂停时立即停止。
-- 顶栏和 OSD 共用同一个进程、Wayland 连接、字体/文本缓存和状态监听；顶栏内容由后端生成并写入 `bar-items.json`，前端只负责读取渲染，关闭 bar 时不创建任何 bar surface。
+- 顶栏和 OSD 共用同一个进程和 Wayland 连接。中心岛由 `bar-ui.json` 声明并由 `meta-ui` 按 `~/.config/meta-shell/theme.json` 的主题/皮肤渲染；关闭 bar 时不创建 surface。
 
 ## ✨ 功能亮点
 
@@ -64,17 +62,17 @@ meta-shell（本仓库，Rust workspace）
   - 无媒体时可选：仅显示圆形时钟、显示占位文字或完全隐藏
   - 所有显示项均可独立开关；可自定义标题/歌手/专辑、进度条、时钟、可视化的颜色与尺寸
   - 封面支持 MPRIS `file://`（本地路径）；远程 `http(s)://` 封面自动回退到时钟表盘
-- 🪟 **贴顶浮动 bar**：三个独立的 `overlay` layer-shell 浮动块（左/中/右）+ 透明中心点击热区；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`）移动时带动整个 bar，左右浮动块用相对边缘的偏移定位，不占窗口空间；显示项来自后端 `bar-items.json`，外观（圆角、背景透明度、阴影、动画）在前端配置
+- 🪟 **贴顶浮动 bar**：中心岛由后端 `meta-shell-bar` 生成 `meta-ui` 声明式 spec，前端用九宫格皮肤渲染；可点击圆点作为绝对锚点（`anchor_x`/`anchor_y`），不占窗口空间
 - ⚡ **中心灵动岛事件提示**：内容生成器在数值过高时把对应 item 颜色设为红色；在突然升高/状态变化时发送一次 beat 事件，中心灵动岛短时展开显示该组件内容和当前颜色（红/白），随后收回恢复时间；不含水波或 ECG 线
 - 🧩 **插件化 OSD 布局**：Rust workspace crate + `Widget` trait/registry，`layout` + `widgets.<name>` 配置；OSD 内置 `system`、`separator`、`workspaces`、`tray`、`media`。顶栏内容由后端 `bar_content` 生成完整 `BarItem`
-- ⚡ **热更新**：约 1 秒内热加载 `config.json`；inotify 热加载 `state.json` / `icons.json` / `system.json` / `bar-items.json`
+- ⚡ **热更新**：约 1 秒内热加载 `config.json` / `theme.json`；inotify 热加载 `state.json` / `icons.json` / `system.json` / `bar-ui.json`
 - 🛡 **过期保护**：后端停止刷新 `updated_ms` 超过 3 秒后自动隐藏 OSD
 - 所有旧版 `config.json` 字段保持兼容；未写 `layout` 时使用默认布局
 
 ## 📦 依赖
 
 - 支持 `zwlr_layer_shell_v1` 和 `wl_shm` 的 Wayland 合成器（COSMIC、niri、sway、scroll、Hyprland 等）
-- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon)
+- 正在运行的 [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) 后端服务（`meta-shell-workspaces`、`meta-shell-system`、`meta-shell-tray`、`meta-shell-bar`、`meta-shell-topbars`）
 - 可选的 `cava`（1.0+，用于音频可视化；不在 `PATH` 时自动禁用可视化而不影响其它功能）
 - 打包构建需要启用 flakes 的 Nix（也可以直接 `cargo build`）
 
@@ -148,7 +146,7 @@ cargo run -- --preview /tmp/osd.png
 | `length` | `320` | 热边感应段长度（逻辑像素，居中放置） |
 | `hide_delay_ms` | `600` | 鼠标离开 OSD 后的隐藏延迟（毫秒） |
 
-热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。中心点击圆点在鼠标靠近/悬停时会明显显示圆点与提示环，离开后恢复低透明度。点击通过 `$XDG_RUNTIME_DIR/meta-shell/control.sock` 发给后端，由后端 provider 转换为对应合成器的工作区切换命令。
+热边显示时 OSD 的 input region 会覆盖整个面板，支持工作区 pill hover 高亮和点击切换；隐藏时不拦截任何输入。中心点击圆点在鼠标靠近/悬停时会明显显示圆点与提示环，离开后恢复低透明度。点击通过 `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock` 发给 workspace 服务，由 provider 转换为对应合成器的工作区切换命令；bar 服务控制消息走 `$XDG_RUNTIME_DIR/meta-shell/bar.sock`。
 
 ### `osd_anchor`
 
@@ -324,7 +322,9 @@ cava 子进程生成的临时配置写入 `$XDG_RUNTIME_DIR/meta-shell/cava-<pid
 - `$XDG_RUNTIME_DIR/meta-shell/icons.json`：`icon_px`、`theme`、`icons{app_id: PNG 绝对路径}`
 - `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`：预渲染图标
 - `$XDG_RUNTIME_DIR/meta-shell/system.json`：`battery` / `temperature` / `cpu` / `memory` / `network` / `volume` 系统指标及 `updated_ms`
-- `$XDG_RUNTIME_DIR/meta-shell/control.sock`：前端 → 后端的 Unix socket 动作通道（使用 `focus_window`、`refresh`、`activate_workspace`、`set_interests`、`trigger_alert`）
+- `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`：前端 → workspace 服务（`focus_window`、`refresh`、`activate_workspace`）
+- `$XDG_RUNTIME_DIR/meta-shell/bar.sock`：前端 → bar 生成器（`trigger_alert`）
+- `~/.config/meta-shell/theme.json`：用户维护的 `meta-ui` 主题和九宫格皮肤元数据
 
 可用 `META_SHELL_RUNTIME_DIR=/tmp/...` 覆盖 runtime 目录。`updated_ms` 超过 3 秒未更新即视为 stale 并隐藏 OSD。
 

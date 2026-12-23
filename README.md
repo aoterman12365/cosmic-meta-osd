@@ -17,20 +17,17 @@
 
 A lightweight Rust Wayland frontend that shows a system widget, workspace pills and a media capsule while Meta is held, for compositors supporting `wlr-layer-shell`.
 
-It only reads the runtime files published by the backend [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia` and `cosmic-text`. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
+It reads the runtime files published by the modular backend services in [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) and draws with a native Wayland client, `wl_shm`, `tiny-skia`, `cosmic-text` and the small declarative [`meta-ui`](crates/meta-ui) runtime. No GTK, libcosmic, iced, egui, Cairo, Pango or Python.
 
 ## 🧩 Architecture
 
 ```text
-meta-shell-daemon (backend)
-  ├── built-in Rust providers (COSMIC / niri / sway / scroll / Hyprland / mango)
-  ├── evdev Meta monitoring, desktop-entry/icon resolution and PNG icon cache
-  └── atomic writes:
-        $XDG_RUNTIME_DIR/meta-shell/state.json   # workspaces (including scratchpad) + meta_held + fullscreen
-        $XDG_RUNTIME_DIR/meta-shell/icons.json
-        $XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png
-        $XDG_RUNTIME_DIR/meta-shell/system.json  # battery / temperature / CPU / memory / network / volume
-        $XDG_RUNTIME_DIR/meta-shell/bar-items.json  # backend-generated bar items and beats
+meta-shell-daemon (backend services)
+  ├── meta-shell-workspaces  providers + evdev Meta + workspace/icon snapshot -> state.json, icons.json
+  ├── meta-shell-system      CPU / memory / battery / temperature / network / volume -> system.json
+  ├── meta-shell-tray        StatusNotifierItem client -> tray.json, tray/
+  ├── meta-shell-bar         bar/widget semantics + flags -> bar-ui.json (meta-ui spec)
+  └── meta-shell-topbars     top progress bars -> top-bars.json
 
 meta-shell (this repository, Rust workspace)
   ├── crates/osd-core             config, state parsing, canvas/text/gradient, widget trait/registry
@@ -40,15 +37,16 @@ meta-shell (this repository, Rust workspace)
   ├── crates/widget-workspaces    workspace pills and app icons
   ├── crates/widget-separator     vertical separator
   ├── crates/widget-media         media capsule: MPRIS, cover clock, cava visualizer
-  ├── crates/osd-bar              generic BarItem three-island floating bar layout, rendering and center alerts
-  └── crates/meta-shell      binary: Wayland layer-shell, inotify, main loop
+  ├── crates/meta-ui              small declarative UI runtime (JSON tree, layout, 9-slice skins, actions)
+  ├── crates/osd-bar              legacy bar layout crate (kept for compatibility during migration)
+  └── crates/meta-shell           binary: Wayland layer-shell, inotify, main loop
 ```
 
 - Media metadata is queried directly from MPRIS D-Bus (`org.mpris.MediaPlayer2.Player`) by the frontend; it is never copied into the backend `state.json`.
 - The frontend does not scan `.desktop` files or open input devices; workspace and icon state (including the scratchpad workspace) come from the backend files. Scratchpad windows are emitted by the backend as a regular workspace entry with a distinct name, so the frontend renders them with the exact same workspace pill code.
 - Widgets are Rust workspace crates registered through a `Widget` trait + `WidgetRegistry`; the `layout` array controls their order.
 - cava is started only when the OSD is visible, media is playing and visualizer is enabled; it is stopped immediately on hide or pause.
-- The floating bar and OSD share one process, Wayland connection, font/text caches and state watcher; disabled bar widgets are never instantiated and disabling the bar creates no bar surfaces.
+- The floating bar and OSD share one process and Wayland connection. The center island is declared by `bar-ui.json` and rendered by `meta-ui` with theme/skin assets from `~/.config/meta-shell/theme.json`; disabled bar items create no surfaces.
 
 ## ✨ Highlights
 
@@ -64,17 +62,17 @@ meta-shell (this repository, Rust workspace)
   - No-media behavior is configurable: compact clock capsule, placeholder texts or hidden
   - Every display element can be toggled independently; fonts, sizes and colors for text, progress, clock and visualizer are configurable
   - Cover art supports MPRIS `file://` paths; remote `http(s)://` art falls back to the clock face
-- 🪟 **Floating top bar**: three independent `overlay` layer-shell islands (left/center/right) plus a transparent center click hotspot; the clickable dot is the absolute anchor (`anchor_x`/`anchor_y`) and moving it moves the whole bar, while left/right islands use offsets relative to the screen edges; no window space is reserved and content, background opacity and shadow are configurable
-- ⚡ **Center-island event alert**: a content generator sets an item color to red when a value is too high, and sends one beat event on a sudden rise/state change; the center island briefly expands to show that component value in its current color (red/white), then collapses back to the clock; no water ripples or ECG line
-- 🧩 **Plugin OSD layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; OSD built-ins: `system`, `separator`, `workspaces`, `tray`, `media`. Top-bar content is generated by the backend `bar_content` into complete `BarItem` messages
-- ⚡ **Hot reload**: `config.json` reloads within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json`
+- 🪟 **Floating top bar**: declarative center-island UI generated by the backend `meta-shell-bar` service as a `meta-ui` spec and rendered with a nine-slice skin; the clickable dot is the absolute anchor (`anchor_x`/`anchor_y`), and no window space is reserved
+- ⚡ **Center-island event alert**: backend beat events are still generated, but the expansion animation is temporarily paused while the center island is migrated to the declarative `meta-ui` renderer
+- 🧩 **Plugin OSD layout**: Rust workspace crates + `Widget` trait/registry, configured via `layout` + `widgets.<name>`; OSD built-ins: `system`, `separator`, `workspaces`, `tray`, `media`. The center-island generator emits a declarative `bar-ui.json` spec
+- ⚡ **Hot reload**: `config.json` and `theme.json` reload within about a second; inotify hot reloads `state.json` / `icons.json` / `system.json` / `bar-ui.json`
 - 🛡 **Stale protection**: OSD automatically hides if backend `updated_ms` is older than 3 seconds
 - Old `config.json` fields keep working; a default layout is used when `layout` is omitted
 
 ## 📦 Dependencies
 
 - A Wayland compositor supporting `zwlr_layer_shell_v1` and `wl_shm` (COSMIC, niri, sway, scroll, Hyprland, ...)
-- Running [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon)
+- Running the backend services from [`meta-shell-daemon`](https://github.com/aoterman12365/meta-shell-daemon) (`meta-shell-workspaces`, `meta-shell-system`, `meta-shell-tray`, `meta-shell-bar`, `meta-shell-topbars`)
 - Optional `cava` (1.0+, for audio visualization; if not found on `PATH`, visualization is disabled and everything else keeps working)
 - Nix with flakes for the packaged build (or plain `cargo build`)
 
@@ -148,7 +146,7 @@ Override with `META_SHELL_CONFIG=/path/to/config.json`. See [`examples/config.js
 | `length` | `320` | Length of the centered trigger segment (logical px) |
 | `hide_delay_ms` | `600` | Delay before hiding after the pointer leaves (ms) |
 
-While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/meta-shell/control.sock` to the daemon, whose provider translates them into the appropriate compositor command.
+While shown, the OSD's input region covers the panel for hover highlighting and workspace clicks; while hidden it never intercepts input. Clicks are sent over `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock` to the workspace service, whose provider translates them into the appropriate compositor command. Bar-slot control messages go to `$XDG_RUNTIME_DIR/meta-shell/bar.sock`.
 
 ### `osd_anchor`
 
@@ -229,14 +227,14 @@ Temperature alerts use a state machine: the center alert fires once after `sampl
 
 Any non-workspace widget can define `on_click`: `hide_osd` hides the OSD immediately (until the next Meta press), and `socket` connects to a Unix stream socket (absolute, `$XDG_RUNTIME_DIR` expanded, or relative to the OSD runtime directory) and writes `message`. The frontend never executes shell commands from widget config.
 
-Trigger a center-island alert manually for testing (the frontend forwards this to the backend `control.sock` `trigger_alert` action):
+Trigger a center-island alert manually for testing (the frontend forwards this to `bar.sock` `trigger_alert`; the data path works, while the visual expansion animation is temporarily disabled):
 
 ```bash
 meta-shell --trigger-ripple cpu
 meta-shell --trigger-ripple temperature --ripple-amplitude 1.2
 ```
 
-Accepted names: `cpu`, `memory`/`mem`, `temperature`/`temp`, `battery`/`bat`, `network`/`net`, `volume`/`vol`; the backend increments that item's `beat` and the center island expands to show its current text/color.
+Accepted names: `cpu`, `memory`/`mem`, `temperature`/`temp`, `battery`/`bat`, `network`/`net`, `volume`/`vol`; the backend increments that item's `beat` (visual alert pending the animation migration).
 
 ### `widgets.system`
 
@@ -346,9 +344,11 @@ Files read by the frontend:
 - `$XDG_RUNTIME_DIR/meta-shell/icons.json`: `icon_px`, `theme`, `icons{app_id: PNG absolute path}`
 - `$XDG_RUNTIME_DIR/meta-shell/icons/icon-*.png`: pre-rendered icons
 - `$XDG_RUNTIME_DIR/meta-shell/system.json`: `battery` / `temperature` / `cpu` / `memory` / `network` / `volume` metrics and `updated_ms`
-- `$XDG_RUNTIME_DIR/meta-shell/bar-items.json`: backend-generated complete `BarItem` list and beats; the frontend only reads/renders it
+- `$XDG_RUNTIME_DIR/meta-shell/bar-ui.json`: backend-generated declarative `meta-ui` islands (center/left/right)
 - `$XDG_RUNTIME_DIR/meta-shell/tray.json` + `tray/icon-*.png`: backend-generated StatusNotifierItem tray icons for `widgets.tray`
-- `$XDG_RUNTIME_DIR/meta-shell/control.sock`: frontend → daemon Unix socket action channel (`focus_window`, `refresh`, `activate_workspace`, `set_interests`, `trigger_alert`)
+- `$XDG_RUNTIME_DIR/meta-shell/workspaces.sock`: frontend → workspace service (`focus_window`, `refresh`, `activate_workspace`)
+- `$XDG_RUNTIME_DIR/meta-shell/bar.sock`: frontend → bar generator (`trigger_alert`)
+- `~/.config/meta-shell/theme.json`: user-owned `meta-ui` theme and nine-slice skin metadata
 
 Override the runtime directory with `META_SHELL_RUNTIME_DIR=/tmp/...`. State older than 3 seconds is treated as stale and hides the OSD.
 
