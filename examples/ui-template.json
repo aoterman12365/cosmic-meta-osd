@@ -1,0 +1,906 @@
+{
+  "dependencies": {
+    "bar.center": [
+      "local",
+      "system",
+      "workspaces"
+    ],
+    "osd": [
+      "media",
+      "system",
+      "tray",
+      "workspaces"
+    ]
+  },
+  "surfaces": {
+    "bar.center": {
+      "children": [
+        {
+          "center_symmetric": true,
+          "children": [
+            {
+              "color": {
+                "$bind": "system.bar.network.color"
+              },
+              "slots": 2,
+              "style": "bar.item",
+              "text": {
+                "$bind": "system.bar.network.text"
+              },
+              "text_align": "center",
+              "type": "Text"
+            },
+            {
+              "anchor_center": true,
+              "slots": 5,
+              "style": "bar.item",
+              "text": {
+                "$bind": "local.hm"
+              },
+              "text_align": "center",
+              "type": "Text"
+            },
+            {
+              "slots": 2,
+              "style": "bar.item",
+              "text": {
+                "$bind": "workspaces.bar.label"
+              },
+              "text_align": "center",
+              "type": "Text"
+            },
+            {
+              "color": {
+                "$bind": "system.bar.flags.color"
+              },
+              "columns": 1,
+              "height": {
+                "$bind": "system.bar.flags.height"
+              },
+              "mask": {
+                "$bind": "system.bar.flags.mask"
+              },
+              "rows": 3,
+              "style": "bar.flags",
+              "type": "Dots",
+              "visible": {
+                "$bind": "system.bar.flags.visible"
+              }
+            }
+          ],
+          "style": "bar.row",
+          "type": "Row"
+        }
+      ],
+      "skin": "island.center",
+      "type": "Panel"
+    },
+    "osd": {
+      "align": "center",
+      "background": "rgba(18, 19, 24, 0.88)",
+      "border_color": "rgba(255, 255, 255, 0.10)",
+      "border_width": 1.35,
+      "children": [
+        {
+          "action": {
+            "$bind": "system.osd.action"
+          },
+          "background": {
+            "$bind": "system.osd.background"
+          },
+          "border_color": {
+            "$bind": "system.osd.border_color"
+          },
+          "border_width": {
+            "$bind": "system.osd.border_width"
+          },
+          "children": [
+            {
+              "$repeat": {
+                "as": "row",
+                "source": {
+                  "$bind": "system.osd.rows"
+                }
+              },
+              "align": "center",
+              "children": [
+                {
+                  "color": {
+                    "$bind": "system.osd.fill"
+                  },
+                  "height": {
+                    "$bind": "row.height"
+                  },
+                  "radius": {
+                    "$bind": "row.radius"
+                  },
+                  "track_color": {
+                    "$bind": "system.osd.track"
+                  },
+                  "type": "Bar",
+                  "value": {
+                    "$bind": "row.value"
+                  },
+                  "width": {
+                    "$bind": "system.osd.inner"
+                  }
+                },
+                {
+                  "color": {
+                    "$bind": "system.osd.text_color"
+                  },
+                  "font_family": {
+                    "$bind": "system.osd.font_family"
+                  },
+                  "font_size": {
+                    "$bind": "system.osd.font_px"
+                  },
+                  "font_weight": 600,
+                  "height": {
+                    "$bind": "row.height"
+                  },
+                  "text": {
+                    "$bind": "row.text"
+                  },
+                  "text_align": "center",
+                  "text_valign": "line",
+                  "type": "Text",
+                  "width": {
+                    "$bind": "system.osd.inner"
+                  }
+                }
+              ],
+              "height": {
+                "$bind": "row.height"
+              },
+              "justify": "center",
+              "type": "Stack",
+              "width": {
+                "$bind": "system.osd.inner"
+              }
+            }
+          ],
+          "height": {
+            "$bind": "system.osd.size"
+          },
+          "layout": "column",
+          "padding_x": {
+            "$bind": "system.osd.padding"
+          },
+          "padding_y": {
+            "$bind": "system.osd.padding"
+          },
+          "radius": {
+            "$bind": "system.osd.radius"
+          },
+          "spacing": {
+            "$bind": "system.osd.gap"
+          },
+          "type": "Panel",
+          "visible": {
+            "$bind": "system.osd.visible"
+          },
+          "width": {
+            "$bind": "system.osd.size"
+          }
+        },
+        {
+          "align": "center",
+          "children": [
+            {
+              "background": "rgba(255, 255, 255, 0.10)",
+              "height_fraction": 1.0,
+              "radius": 0.675,
+              "type": "Rectangle",
+              "width": 1.35
+            }
+          ],
+          "height_fraction": 0.56,
+          "type": "Stack",
+          "width": 12.15
+        },
+        {
+          "align": "center",
+          "align_self": "stretch",
+          "children": [
+            {
+              "$repeat": {
+                "as": "ws",
+                "source": {
+                  "$bind": "workspaces.osd.items"
+                }
+              },
+              "action": {
+                "payload": {
+                  "action": "activate_workspace",
+                  "id": {
+                    "$bind": "ws.id"
+                  },
+                  "name": {
+                    "$bind": "ws.name"
+                  }
+                },
+                "socket": "workspaces.sock"
+              },
+              "align": "center",
+              "align_self": "stretch",
+              "background": {
+                "$bind": "ws.pill_bg"
+              },
+              "border_color": {
+                "$bind": "ws.border_color"
+              },
+              "border_width": {
+                "$bind": "ws.border_width"
+              },
+              "children": [
+                {
+                  "color": {
+                    "$bind": "workspaces.osd.text_color"
+                  },
+                  "font_family": {
+                    "$bind": "workspaces.osd.font_family"
+                  },
+                  "font_size": {
+                    "$bind": "workspaces.osd.num_px"
+                  },
+                  "font_weight": 700,
+                  "text": {
+                    "$bind": "ws.label"
+                  },
+                  "text_align": "center",
+                  "type": "Text"
+                },
+                {
+                  "$if": {
+                    "$bind": "workspaces.osd.show_divider"
+                  },
+                  "align_self": "stretch",
+                  "background": {
+                    "$bind": "ws.divider_color"
+                  },
+                  "height": {
+                    "$bind": "workspaces.osd.divider_width"
+                  },
+                  "radius": {
+                    "$bind": "workspaces.osd.divider_radius"
+                  },
+                  "type": "Rectangle"
+                },
+                {
+                  "grow": 1.0,
+                  "type": "Spacer"
+                },
+                {
+                  "$if": {
+                    "$bind": "ws.empty"
+                  },
+                  "align_self": "center",
+                  "background": {
+                    "$bind": "ws.empty_bg"
+                  },
+                  "border_color": {
+                    "$bind": "ws.empty_border"
+                  },
+                  "border_width": {
+                    "$bind": "ws.empty_border_width"
+                  },
+                  "height": {
+                    "$bind": "workspaces.osd.icon_l"
+                  },
+                  "radius": {
+                    "$bind": "ws.placeholder_radius"
+                  },
+                  "type": "Panel",
+                  "width": {
+                    "$bind": "ws.placeholder_w"
+                  }
+                },
+                {
+                  "$if": {
+                    "$bind": "ws.has_content"
+                  },
+                  "align": "center",
+                  "align_self": "center",
+                  "children": [
+                    {
+                      "$repeat": {
+                        "as": "win",
+                        "source": {
+                          "$bind": "ws.windows"
+                        }
+                      },
+                      "action": {
+                        "payload": {
+                          "action": "focus_window",
+                          "id": {
+                            "$bind": "win.id"
+                          }
+                        },
+                        "socket": "workspaces.sock"
+                      },
+                      "align": "center",
+                      "background": {
+                        "$bind": "win.bg"
+                      },
+                      "border_color": {
+                        "$bind": "win.border_color"
+                      },
+                      "border_width": {
+                        "$bind": "win.border_width"
+                      },
+                      "children": [
+                        {
+                          "$if": {
+                            "$bind": "win.has_icon"
+                          },
+                          "fit": "contain",
+                          "height": {
+                            "$bind": "workspaces.osd.icon_l"
+                          },
+                          "src": {
+                            "$bind": "win.icon"
+                          },
+                          "type": "Image",
+                          "width": {
+                            "$bind": "workspaces.osd.icon_l"
+                          }
+                        },
+                        {
+                          "$if": {
+                            "$bind": "win.no_icon"
+                          },
+                          "background": {
+                            "$bind": "win.fallback_bg"
+                          },
+                          "height": {
+                            "$bind": "workspaces.osd.icon_l"
+                          },
+                          "radius": {
+                            "$bind": "workspaces.osd.fallback_radius"
+                          },
+                          "type": "Panel",
+                          "width": {
+                            "$bind": "workspaces.osd.icon_l"
+                          }
+                        }
+                      ],
+                      "height": {
+                        "$bind": "workspaces.osd.icon_l"
+                      },
+                      "justify": "center",
+                      "opacity": {
+                        "$bind": "win.opacity"
+                      },
+                      "radius": {
+                        "$bind": "workspaces.osd.focus_radius"
+                      },
+                      "type": "Stack",
+                      "width": {
+                        "$bind": "workspaces.osd.icon_l"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "ws.has_overflow"
+                      },
+                      "color": {
+                        "$bind": "workspaces.osd.text_color"
+                      },
+                      "font_family": {
+                        "$bind": "workspaces.osd.font_family"
+                      },
+                      "font_size": {
+                        "$bind": "workspaces.osd.more_px"
+                      },
+                      "font_weight": 400,
+                      "text": {
+                        "$bind": "ws.overflow_text"
+                      },
+                      "text_align": "center",
+                      "type": "Text"
+                    }
+                  ],
+                  "spacing": {
+                    "$bind": "workspaces.osd.item_gap"
+                  },
+                  "type": "Row"
+                },
+                {
+                  "grow": 1.0,
+                  "type": "Spacer"
+                }
+              ],
+              "layout": "column",
+              "padding_x": {
+                "$bind": "workspaces.osd.pill_pad_x"
+              },
+              "padding_y": {
+                "$bind": "workspaces.osd.pill_pad_y"
+              },
+              "radius": {
+                "$bind": "workspaces.osd.pill_radius"
+              },
+              "spacing": {
+                "$bind": "workspaces.osd.num_gap"
+              },
+              "type": "Panel"
+            }
+          ],
+          "spacing": {
+            "$bind": "workspaces.osd.pill_gap"
+          },
+          "type": "Row",
+          "visible": {
+            "$bind": "workspaces.osd.visible"
+          }
+        },
+        {
+          "$if": {
+            "$bind": "tray.has_items"
+          },
+          "align": "center",
+          "children": [
+            {
+              "background": "rgba(255, 255, 255, 0.10)",
+              "height_fraction": 1.0,
+              "radius": 0.675,
+              "type": "Rectangle",
+              "width": 1.35
+            }
+          ],
+          "height_fraction": 0.56,
+          "type": "Stack",
+          "width": 12.15
+        },
+        {
+          "action": {
+            "$bind": "tray.action"
+          },
+          "align": "start",
+          "children": [
+            {
+              "$repeat": {
+                "as": "col",
+                "source": {
+                  "$bind": "tray.columns"
+                }
+              },
+              "children": [
+                {
+                  "$repeat": {
+                    "as": "cell",
+                    "source": {
+                      "$bind": "col"
+                    }
+                  },
+                  "align": "center",
+                  "background": {
+                    "$bind": "cell.bg"
+                  },
+                  "children": [
+                    {
+                      "$if": {
+                        "$bind": "cell.has_icon"
+                      },
+                      "fit": "contain",
+                      "height": {
+                        "$bind": "tray.icon"
+                      },
+                      "src": {
+                        "$bind": "cell.icon"
+                      },
+                      "type": "Image",
+                      "width": {
+                        "$bind": "tray.icon"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "cell.is_text"
+                      },
+                      "color": {
+                        "$bind": "cell.color"
+                      },
+                      "font_family": {
+                        "$bind": "tray.font_family"
+                      },
+                      "font_size": {
+                        "$bind": "cell.font_size"
+                      },
+                      "font_weight": 600,
+                      "text": {
+                        "$bind": "cell.label"
+                      },
+                      "text_align": "center",
+                      "type": "Text"
+                    }
+                  ],
+                  "height": {
+                    "$bind": "tray.icon"
+                  },
+                  "justify": "center",
+                  "radius": {
+                    "$bind": "cell.radius"
+                  },
+                  "type": "Stack",
+                  "width": {
+                    "$bind": "tray.icon"
+                  }
+                }
+              ],
+              "spacing": {
+                "$bind": "tray.gap"
+              },
+              "type": "Column"
+            }
+          ],
+          "spacing": {
+            "$bind": "tray.gap"
+          },
+          "type": "Row",
+          "visible": {
+            "$bind": "tray.has_items"
+          }
+        },
+        {
+          "$if": {
+            "$bind": "tray.has_items"
+          },
+          "align": "center",
+          "children": [
+            {
+              "background": "rgba(255, 255, 255, 0.10)",
+              "height_fraction": 1.0,
+              "radius": 0.675,
+              "type": "Rectangle",
+              "width": 1.35
+            }
+          ],
+          "height_fraction": 0.56,
+          "type": "Stack",
+          "width": 12.15
+        },
+        {
+          "background": {
+            "$bind": "media.background"
+          },
+          "background_gradient": {
+            "$bind": "media.gradient"
+          },
+          "border_color": {
+            "$bind": "media.border_color"
+          },
+          "border_width": {
+            "$bind": "media.border_width"
+          },
+          "children": [
+            {
+              "align": "center",
+              "children": [
+                {
+                  "action": {
+                    "$bind": "media.action"
+                  },
+                  "align": "center",
+                  "children": [
+                    {
+                      "$if": {
+                        "$bind": "media.has_cover"
+                      },
+                      "fit": "cover",
+                      "height": {
+                        "$bind": "media.clock_d"
+                      },
+                      "radius": {
+                        "$bind": "media.cover_radius"
+                      },
+                      "src": {
+                        "$bind": "media.art_path"
+                      },
+                      "type": "Image",
+                      "width": {
+                        "$bind": "media.clock_d"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.has_cover"
+                      },
+                      "background": {
+                        "$bind": "media.cover_overlay"
+                      },
+                      "height": {
+                        "$bind": "media.clock_d"
+                      },
+                      "radius": {
+                        "$bind": "media.cover_radius"
+                      },
+                      "type": "Rectangle",
+                      "width": {
+                        "$bind": "media.clock_d"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.no_cover"
+                      },
+                      "background": {
+                        "$bind": "media.clock_face_color"
+                      },
+                      "border_color": {
+                        "$bind": "media.clock_ring_color"
+                      },
+                      "border_width": {
+                        "$bind": "media.clock_ring_width"
+                      },
+                      "height": {
+                        "$bind": "media.clock_d"
+                      },
+                      "radius": {
+                        "$bind": "media.cover_radius"
+                      },
+                      "type": "Rectangle",
+                      "width": {
+                        "$bind": "media.clock_d"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.show_clock"
+                      },
+                      "accent_color": {
+                        "$bind": "media.clock_second_color"
+                      },
+                      "color": {
+                        "$bind": "media.clock_hand_color"
+                      },
+                      "height": {
+                        "$bind": "media.clock_d"
+                      },
+                      "show_hands": {
+                        "$bind": "media.show_hands"
+                      },
+                      "show_second_hand": {
+                        "$bind": "media.show_second_hand"
+                      },
+                      "show_ticks": {
+                        "$bind": "media.show_ticks"
+                      },
+                      "track_color": {
+                        "$bind": "media.clock_tick_color"
+                      },
+                      "type": "Clock",
+                      "width": {
+                        "$bind": "media.clock_d"
+                      }
+                    }
+                  ],
+                  "height": {
+                    "$bind": "media.clock_d"
+                  },
+                  "justify": "center",
+                  "type": "Stack",
+                  "width": {
+                    "$bind": "media.clock_d"
+                  }
+                },
+                {
+                  "$if": {
+                    "$bind": "media.show_text"
+                  },
+                  "align": "start",
+                  "children": [
+                    {
+                      "$if": {
+                        "$bind": "media.show_title"
+                      },
+                      "color": {
+                        "$bind": "media.title_color"
+                      },
+                      "font_family": {
+                        "$bind": "media.font_family"
+                      },
+                      "font_size": {
+                        "$bind": "media.title_px"
+                      },
+                      "font_weight": {
+                        "$bind": "media.title_weight"
+                      },
+                      "text": {
+                        "$bind": "media.title"
+                      },
+                      "text_align": "left",
+                      "type": "Text",
+                      "width": {
+                        "$bind": "media.text_w"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.show_artist"
+                      },
+                      "color": {
+                        "$bind": "media.artist_color"
+                      },
+                      "font_family": {
+                        "$bind": "media.font_family"
+                      },
+                      "font_size": {
+                        "$bind": "media.artist_px"
+                      },
+                      "font_weight": {
+                        "$bind": "media.artist_weight"
+                      },
+                      "text": {
+                        "$bind": "media.artist"
+                      },
+                      "text_align": "left",
+                      "type": "Text",
+                      "width": {
+                        "$bind": "media.text_w"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.show_album"
+                      },
+                      "color": {
+                        "$bind": "media.album_color"
+                      },
+                      "font_family": {
+                        "$bind": "media.font_family"
+                      },
+                      "font_size": {
+                        "$bind": "media.album_px"
+                      },
+                      "font_weight": {
+                        "$bind": "media.album_weight"
+                      },
+                      "text": {
+                        "$bind": "media.album"
+                      },
+                      "text_align": "left",
+                      "type": "Text",
+                      "width": {
+                        "$bind": "media.text_w"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.show_progress"
+                      },
+                      "color": {
+                        "$bind": "media.progress_color"
+                      },
+                      "height": {
+                        "$bind": "media.progress_h"
+                      },
+                      "radius": {
+                        "$bind": "media.progress_radius"
+                      },
+                      "track_color": {
+                        "$bind": "media.progress_track"
+                      },
+                      "type": "Bar",
+                      "value": {
+                        "$bind": "media.progress"
+                      },
+                      "width": {
+                        "$bind": "media.text_w"
+                      }
+                    },
+                    {
+                      "$if": {
+                        "$bind": "media.show_status"
+                      },
+                      "color": {
+                        "$bind": "media.status_color"
+                      },
+                      "font_family": {
+                        "$bind": "media.font_family"
+                      },
+                      "font_size": {
+                        "$bind": "media.status_px"
+                      },
+                      "font_weight": 600,
+                      "text": {
+                        "$bind": "media.status_glyph"
+                      },
+                      "text_align": "right",
+                      "type": "Text",
+                      "width": {
+                        "$bind": "media.text_w"
+                      }
+                    }
+                  ],
+                  "spacing": {
+                    "$bind": "media.row_gap"
+                  },
+                  "type": "Column",
+                  "width": {
+                    "$bind": "media.text_w"
+                  }
+                },
+                {
+                  "$if": {
+                    "$bind": "media.show_visualizer"
+                  },
+                  "align": "center",
+                  "children": [
+                    {
+                      "align": "end",
+                      "children": [
+                        {
+                          "$repeat": {
+                            "as": "bar",
+                            "source": {
+                              "$bind": "media.visualizer"
+                            }
+                          },
+                          "background": {
+                            "$bind": "bar.color"
+                          },
+                          "height": {
+                            "$bind": "bar.height"
+                          },
+                          "radius": {
+                            "$bind": "bar.radius"
+                          },
+                          "type": "Rectangle",
+                          "width": {
+                            "$bind": "bar.width"
+                          }
+                        }
+                      ],
+                      "spacing": {
+                        "$bind": "media.visualizer_gap"
+                      },
+                      "type": "Row"
+                    }
+                  ],
+                  "height": {
+                    "$bind": "media.visualizer_h"
+                  },
+                  "justify": "end",
+                  "type": "Stack",
+                  "width": {
+                    "$bind": "media.visualizer_w"
+                  }
+                }
+              ],
+              "spacing": {
+                "$bind": "media.gap"
+              },
+              "type": "Row"
+            }
+          ],
+          "layout": "row",
+          "padding_x": {
+            "$bind": "media.padding_x"
+          },
+          "padding_y": {
+            "$bind": "media.padding_y"
+          },
+          "radius": {
+            "$bind": "media.radius"
+          },
+          "type": "Panel",
+          "visible": {
+            "$bind": "media.visible"
+          },
+          "width": {
+            "$bind": "media.width"
+          }
+        }
+      ],
+      "layout": "row",
+      "padding_x": 13.5,
+      "padding_y": 10.8,
+      "radius": 24.3,
+      "spacing": 8.1,
+      "type": "Panel"
+    }
+  },
+  "version": 1
+}

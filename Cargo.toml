@@ -2,13 +2,6 @@
 resolver = "2"
 members = [
   "crates/osd-core",
-  "crates/widget-workspaces",
-  "crates/widget-separator",
-  "crates/widget-media",
-  "crates/widget-system",
-  "crates/widget-tray",
-  "crates/osd-bar",
-  "crates/workspace-empty",
   "crates/meta-ui",
   "crates/meta-shell",
   "crates/top-bars",
@@ -34,13 +27,6 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { version = "5.11", default-features = false, features = ["async-io", "blocking-api"] }
 osd-core = { path = "crates/osd-core" }
-widget-workspaces = { path = "crates/widget-workspaces" }
-widget-separator = { path = "crates/widget-separator" }
-widget-media = { path = "crates/widget-media" }
-widget-system = { path = "crates/widget-system" }
-widget-tray = { path = "crates/widget-tray" }
-osd-bar = { path = "crates/osd-bar" }
-workspace-empty = { path = "crates/workspace-empty" }
 meta-ui = { path = "crates/meta-ui" }
 
 [profile.release]

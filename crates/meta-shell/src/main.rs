@@ -1,10 +1,9 @@
-use meta_ui::{Action, LayoutTree, Size as UiSize, Theme, UiRuntime, UiSpec};
+use meta_ui::{Action, DataStore, LayoutTree, Size as UiSize, Template, Theme, UiRuntime, UiSpec};
 use osd_core::config::{load_config, BarAnchorX, OsdAnchor};
 use osd_core::render::{Canvas, RENDER_SCALE};
 use osd_core::{
     monotonic_ms, read_file_limited, OsdConfig, RuntimePaths, RuntimeState, STATE_STALE_MS,
 };
-use serde::Deserialize;
 use std::ffi::CString;
 use std::fs;
 use std::io::{Read, Write};
@@ -24,6 +23,9 @@ use wayland_protocols::xdg::xdg_output::zv1::client::{
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 const OSD_NAMESPACE: &str = "meta-shell";
+const BAR_SIDES: usize = 3;
+const BAR_SIDE_LEFT: usize = 0;
+const BAR_SIDE_RIGHT: usize = 2;
 
 mod wayland;
 use wayland::{BarHotspot, BarIslandSurface, PointerTarget, ShmBuffer};
@@ -191,32 +193,6 @@ fn config_stat(path: &Path) -> Option<ConfigStat> {
 }
 
 
-#[derive(Default, Deserialize)]
-struct BarIslands {
-    #[serde(default)]
-    left: Option<UiSpec>,
-    #[serde(default)]
-    center: Option<UiSpec>,
-    #[serde(default)]
-    right: Option<UiSpec>,
-}
-
-#[derive(Deserialize)]
-struct BarUiFile {
-    #[serde(default)]
-    version: u32,
-    #[serde(default)]
-    islands: BarIslands,
-}
-
-#[derive(Deserialize)]
-struct OsdUiFile {
-    #[serde(default)]
-    version: u32,
-    #[serde(default)]
-    spec: Option<UiSpec>,
-}
-
 struct App {
     paths: RuntimePaths,
     verbose: bool,
@@ -226,9 +202,7 @@ struct App {
     last_config_stat: Option<ConfigStat>,
     config_check_at: i64,
     visible: bool,
-    osd_spec: Option<UiSpec>,
     osd_layout: Option<LayoutTree>,
-    osd_ui_text: Option<String>,
     osd_tick_at: i64,
     // Wayland
     conn: Connection,
@@ -267,12 +241,15 @@ struct App {
     hot_signature: String,
     // declarative meta-ui shared by bar and OSD
     ui_runtime: UiRuntime,
-    bar_specs: [Option<UiSpec>; osd_bar::SIDES],
-    bar_layouts: [Option<LayoutTree>; osd_bar::SIDES],
-    bar_ui_text: Option<String>,
+    ui_template: Option<Template>,
+    template_path: PathBuf,
+    template_stat: Option<ConfigStat>,
+    data: DataStore,
+    local_hm: String,
+    bar_layouts: [Option<LayoutTree>; BAR_SIDES],
     theme_path: PathBuf,
     theme_stat: Option<ConfigStat>,
-    bar_islands: [BarIslandSurface; osd_bar::SIDES],
+    bar_islands: [BarIslandSurface; BAR_SIDES],
     bar_hotspot: Option<BarHotspot>,
     bar_visible: bool,
     bar_dirty: bool,
@@ -537,61 +514,87 @@ impl App {
         changed
     }
 
-    fn reload_bar_ui_file(&mut self) -> bool {
-        let path = self.paths.runtime_dir.join("bar-ui.json");
-        let text = read_file_limited(&path, 4 * 1024 * 1024);
-        if text == self.bar_ui_text {
+    fn reload_template_if_changed(&mut self, force: bool) -> bool {
+        let st = config_stat(&self.template_path);
+        if !force && st == self.template_stat {
             return false;
         }
-        self.bar_ui_text = text.clone();
-        let specs = match text {
-            Some(text) => match serde_json::from_str::<BarUiFile>(&text) {
-                Ok(file) if file.version == 1 => [
-                    file.islands.left,
-                    file.islands.center,
-                    file.islands.right,
-                ],
-                Ok(_) => {
-                    self.log("bar-ui.json: unsupported version");
-                    [None, None, None]
-                }
+        self.template_stat = st;
+        let parsed = if let Some(st_text) = read_file_limited(&self.template_path, 4 * 1024 * 1024) {
+            match Template::parse(&st_text) {
+                Ok(t) => Some(t),
                 Err(e) => {
-                    self.log(&format!("bar-ui.json: parse failed: {e}"));
-                    [None, None, None]
+                    self.log(&format!("ui-template.json: {e}"));
+                    None
                 }
-            },
-            None => [None, None, None],
+            }
+        } else {
+            Template::parse(include_str!("../../../examples/ui-template.json")).ok()
         };
-        self.bar_specs = specs;
+        if let Some(t) = parsed {
+            self.ui_template = Some(t);
+            self.bar_dirty = true;
+            self.redraw_pending = true;
+            self.log(&format!("template loaded: {}", self.template_path.display()));
+            return true;
+        }
+        false
+    }
+
+    fn reload_data_namespace(&mut self, file_name: &str) -> bool {
+        if !file_name.starts_with("data-") || !file_name.ends_with(".json") {
+            return false;
+        }
+        let ns = &file_name[5..file_name.len() - 5];
+        if ns.is_empty() {
+            return false;
+        }
+        let path = self.paths.runtime_dir.join(file_name);
+        match read_file_limited(&path, 8 * 1024 * 1024)
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        {
+            Some(value) => self.data.insert(ns.to_string(), value),
+            None => self.data.remove(ns),
+        }
+        self.bar_dirty = true;
+        self.redraw_pending = true;
+        true
+    }
+
+    fn reload_all_data(&mut self) {
+        if let Ok(rd) = fs::read_dir(&self.paths.runtime_dir) {
+            for ent in rd.flatten() {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if name.starts_with("data-") && name.ends_with(".json") {
+                    self.reload_data_namespace(&name);
+                }
+            }
+        }
+    }
+
+    fn update_local_data(&mut self) -> bool {
+        let hm = format_local_hm();
+        if hm == self.local_hm {
+            return false;
+        }
+        self.local_hm = hm.clone();
+        self.data
+            .insert("local", serde_json::json!({ "hm": hm }));
         self.bar_dirty = true;
         true
     }
 
-    fn reload_osd_ui_file(&mut self) -> bool {
-        let path = self.paths.runtime_dir.join("osd-ui.json");
-        let text = read_file_limited(&path, 4 * 1024 * 1024);
-        if text == self.osd_ui_text {
-            return false;
+    fn surface_spec(&self, name: &str) -> Option<UiSpec> {
+        let template = self.ui_template.as_ref()?;
+        match template.surface_spec(name, &self.data) {
+            Ok(spec) => spec,
+            Err(e) => {
+                if self.verbose {
+                    eprintln!("meta-shell: template surface {name}: {e}");
+                }
+                None
+            }
         }
-        self.osd_ui_text = text.clone();
-        let spec = match text {
-            Some(text) => match serde_json::from_str::<OsdUiFile>(&text) {
-                Ok(file) if file.version == 1 => file.spec,
-                Ok(_) => {
-                    self.log("osd-ui.json: unsupported version");
-                    None
-                }
-                Err(e) => {
-                    self.log(&format!("osd-ui.json: parse failed: {e}"));
-                    None
-                }
-            },
-            None => None,
-        };
-        self.osd_spec = spec;
-        self.osd_layout = None;
-        self.redraw_pending = true;
-        true
     }
 
     fn reload_theme_if_changed(&mut self, force: bool) -> bool {
@@ -863,7 +866,7 @@ impl App {
     }
 
     fn destroy_bar_surfaces(&mut self) {
-        for side in 0..osd_bar::SIDES {
+        for side in 0..BAR_SIDES {
             self.destroy_bar_island(side);
         }
         self.destroy_bar_hotspot();
@@ -990,8 +993,12 @@ impl App {
             return;
         }
 
-        let specs = self.bar_specs.clone();
-        for side in 0..osd_bar::SIDES {
+        let specs = [
+            self.surface_spec("bar.left"),
+            self.surface_spec("bar.center"),
+            self.surface_spec("bar.right"),
+        ];
+        for side in 0..BAR_SIDES {
             self.bar_layouts[side] = specs[side]
                 .as_ref()
                 .map(|spec| self.ui_runtime.layout(spec, UiSize::default()));
@@ -1009,7 +1016,7 @@ impl App {
         self.bar_visible = true;
         let ay = self.cfg.bar.anchor_y;
         let ax = self.bar_anchor_screen_x();
-        for side in 0..osd_bar::SIDES {
+        for side in 0..BAR_SIDES {
             if self.bar_layouts[side].is_none() {
                 if self.bar_islands[side].surface.is_some()
                     || self.bar_islands[side].layer_surface.is_some()
@@ -1027,8 +1034,8 @@ impl App {
                 continue;
             }
             let desired_left = match side {
-                osd_bar::SIDE_LEFT => self.cfg.bar.left_offset,
-                osd_bar::SIDE_RIGHT => self.output_w - self.cfg.bar.right_offset - root_w,
+                BAR_SIDE_LEFT => self.cfg.bar.left_offset,
+                BAR_SIDE_RIGHT => self.output_w - self.cfg.bar.right_offset - root_w,
                 _ => ax - root_w * 0.5,
             };
             let ml = (desired_left + vb.x).round().max(0.0) as i32;
@@ -1109,7 +1116,7 @@ impl App {
         if !self.bar_visible || !force {
             return;
         }
-        for side in 0..osd_bar::SIDES {
+        for side in 0..BAR_SIDES {
             if self.bar_layouts[side].is_some() {
                 self.render_bar_island(qh, side);
             }
@@ -1272,7 +1279,7 @@ impl App {
         if !self.visible {
             return;
         }
-        let Some(spec) = self.osd_spec.clone() else {
+        let Some(spec) = self.surface_spec("osd") else {
             self.osd_layout = None;
             self.destroy_surface();
             return;
@@ -1320,8 +1327,8 @@ impl App {
             if wd >= 0 {
                 self.watch_wd = wd;
                 self.reload_state_file();
-                self.reload_bar_ui_file();
-                self.reload_osd_ui_file();
+                self.reload_all_data();
+                self.update_local_data();
             }
         }
     }
@@ -1352,9 +1359,9 @@ impl App {
                 let rec_len = std::mem::size_of::<libc::inotify_event>() + ev.len as usize;
                 off += rec_len;
                 if ev.mask & libc::IN_Q_OVERFLOW != 0 {
-                    changed |= self.reload_state_file();
-                    changed |= self.reload_bar_ui_file();
-                    changed |= self.reload_osd_ui_file();
+                    let _ = self.reload_state_file();
+                    self.reload_all_data();
+                    changed = true;
                     continue;
                 }
                 if ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0 {
@@ -1373,10 +1380,8 @@ impl App {
                 let name = String::from_utf8_lossy(name_bytes);
                 if name == "state.json" {
                     changed |= self.reload_state_file();
-                } else if name == "bar-ui.json" {
-                    changed |= self.reload_bar_ui_file();
-                } else if name == "osd-ui.json" {
-                    changed |= self.reload_osd_ui_file();
+                } else if self.reload_data_namespace(&name) {
+                    changed = true;
                 }
             }
         }
@@ -1387,19 +1392,42 @@ impl App {
 
 
 fn run_preview(paths: &RuntimePaths, out: &str, verbose: bool) -> Result<(), String> {
-    let path = paths.runtime_dir.join("osd-ui.json");
-    let text = read_file_limited(&path, 4 * 1024 * 1024)
-        .ok_or_else(|| format!("cannot read {}", path.display()))?;
-    let file: OsdUiFile =
-        serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?;
-    let spec = file
-        .spec
-        .ok_or_else(|| "osd-ui.json has no visible OSD spec".to_string())?;
-    let theme_path = paths
+    let template_path = paths
         .config_path
         .parent()
-        .map(|p| p.join("theme.json"))
-        .unwrap_or_else(|| PathBuf::from("theme.json"));
+        .map(|p| p.join("ui-template.json"))
+        .unwrap_or_else(|| PathBuf::from("ui-template.json"));
+    let template = if let Some(text) = read_file_limited(&template_path, 4 * 1024 * 1024) {
+        Template::parse(&text).map_err(|e| format!("parse {}: {e}", template_path.display()))?
+    } else {
+        Template::parse(include_str!("../../../examples/ui-template.json"))
+            .map_err(|e| format!("builtin ui template: {e}"))?
+    };
+    let mut data = DataStore::new();
+    if let Ok(rd) = fs::read_dir(&paths.runtime_dir) {
+        for ent in rd.flatten() {
+            let name = ent.file_name().to_string_lossy().into_owned();
+            if name.starts_with("data-") && name.ends_with(".json") {
+                if let Some(text) = read_file_limited(&ent.path(), 8 * 1024 * 1024) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                        let ns = &name[5..name.len() - 5];
+                        data.insert(ns.to_string(), v);
+                    }
+                }
+            }
+        }
+    }
+    data.insert("local", serde_json::json!({ "hm": format_local_hm() }));
+    let spec = template
+        .surface_spec("osd", &data)
+        .map_err(|e| format!("instantiate osd: {e}"))?
+        .ok_or_else(|| "template has no osd surface".to_string())?;
+    let config_dir = paths
+        .config_path
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_default();
+    let theme_path = config_dir.join("theme.json");
     let theme = Theme::load(&theme_path).unwrap_or_else(|_| {
         let base = theme_path
             .parent()
@@ -1452,11 +1480,13 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
 
     let cfg = load_config(&paths.config_path);
     let inotify_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    let theme_path = paths
+    let config_dir = paths
         .config_path
         .parent()
-        .map(|p| p.join("theme.json"))
-        .unwrap_or_else(|| PathBuf::from("theme.json"));
+        .map(|p| p.to_path_buf())
+        .unwrap_or_default();
+    let theme_path = config_dir.join("theme.json");
+    let template_path = config_dir.join("ui-template.json");
     let theme = Theme::load(&theme_path).unwrap_or_else(|_| {
         let base = theme_path
             .parent()
@@ -1474,9 +1504,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         last_config_stat: None,
         config_check_at: 0,
         visible: false,
-        osd_spec: None,
         osd_layout: None,
-        osd_ui_text: None,
         osd_tick_at: 0,
         conn,
         compositor,
@@ -1512,9 +1540,12 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         hot_closed: false,
         hot_signature: String::new(),
         ui_runtime,
-        bar_specs: [None, None, None],
+        ui_template: None,
+        template_path,
+        template_stat: None,
+        data: DataStore::new(),
+        local_hm: String::new(),
         bar_layouts: [None, None, None],
-        bar_ui_text: None,
         theme_path,
         theme_stat: None,
         bar_islands: [
@@ -1535,6 +1566,8 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         watch_wd: -1,
     };
     app.reload_theme_if_changed(true);
+    app.reload_template_if_changed(true);
+    app.update_local_data();
     app.check_config(true);
     app.setup_watch();
     app.sync_hot_edge(&qh);
@@ -1552,6 +1585,9 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
         }
         if now >= app.config_check_at {
             app.reload_theme_if_changed(false);
+            if app.reload_template_if_changed(false) {
+                app.redraw_pending = true;
+            }
             if app.check_config(false) {
                 if app.visible {
                     app.destroy_surface();
@@ -1560,6 +1596,7 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
             }
             app.config_check_at = now + 1000;
         }
+        app.update_local_data();
         if app.hot_closed {
             app.sync_hot_edge(&qh);
         }
@@ -1690,3 +1727,26 @@ fn run_daemon(paths: &RuntimePaths, verbose: bool) -> Result<(), String> {
     }
 }
 
+
+fn format_local_hm() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if !ok {
+        return String::new();
+    }
+    let fmt = b"%H:%M\0";
+    let mut buf = [0u8; 16];
+    let n = unsafe {
+        libc::strftime(
+            buf.as_mut_ptr() as *mut libc::c_char,
+            buf.len(),
+            fmt.as_ptr() as *const libc::c_char,
+            &tm,
+        )
+    };
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}

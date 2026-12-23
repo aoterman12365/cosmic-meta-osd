@@ -67,7 +67,9 @@ struct Bars {
 
 impl Bars {
     fn parse(text: &str) -> Option<Self> {
-        let raw: RawFile = serde_json::from_str(text).ok()?;
+        let root: serde_json::Value = serde_json::from_str(text).ok()?;
+        let raw_value = root.get("topbars").cloned().unwrap_or(root);
+        let raw: RawFile = serde_json::from_value(raw_value).ok()?;
         let items: Vec<BarItem> = raw
             .items
             .into_iter()
@@ -441,7 +443,7 @@ fn main() {
         .ok()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| paths.runtime_dir.join("top-bars.json"));
+        .unwrap_or_else(|| paths.runtime_dir.join("data-system.json"));
     let conn = match Connection::connect_to_env() {
         Ok(c) => c,
         Err(e) => {

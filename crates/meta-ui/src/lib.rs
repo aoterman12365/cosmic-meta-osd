@@ -9,6 +9,7 @@ pub mod assets;
 pub mod layout;
 pub mod render;
 pub mod spec;
+pub mod template;
 pub mod theme;
 
 pub use layout::{compute_layout, Hit, LayoutNode, LayoutTree};
@@ -18,4 +19,5 @@ pub use spec::{
     Action, Align, BackgroundGradient, Dim, Fit, IpcAction, Justify, LayoutMode, Node, NodeKind,
     StyleProps, TextAlign, TextVAlign, UiSpec, UI_SPEC_VERSION,
 };
+pub use template::{compile_template, DataStore, Template, TEMPLATE_VERSION};
 pub use theme::{Insets, ResolvedSkin, Skin, SkinState, Theme};
